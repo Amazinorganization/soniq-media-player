@@ -1,32 +1,35 @@
 # SONIQ — All in One Media Player
 
-A responsive, dark-purple local media player web app for playing audio and video files selected by the user.
+A responsive dark-purple local media player for audio and video files selected by the user.
 
 ## Features
-- Local audio and video file selection (multiple files)
+- Add multiple audio and video files
+- Select a folder (browser-supported directory picker) to add supported media
+- Search the current library by filename
 - Separate Music and Videos filters
-- Audio playback controls: play/pause, previous/next, seek and volume
+- Audio play/pause, previous/next, seek and volume controls
 - Shuffle and repeat-current-track controls
-- Video playback in an in-app overlay
-- Picture-in-Picture where supported by the browser
+- Three-band bass, mid and treble equalizer using Web Audio API (where supported)
+- Video playback in an in-app overlay and Picture-in-Picture where supported
 - Sleep timer
-- Responsive layout and installable PWA shell
-- No account, upload, or external media server required
-
-## Run locally
-Open `index.html` in a modern browser, or serve this folder using a local static web server. For PWA installation and service-worker offline caching, use HTTPS (GitHub Pages works) or localhost.
+- Installable PWA shell and offline caching of the app interface
+- Responsive mobile and desktop layout
 
 ## Publish with GitHub Pages
 1. Open **Settings → Pages** in this repository.
-2. Under **Build and deployment**, choose **Deploy from a branch**.
-3. Select **main** and **/(root)**, then Save.
-4. Wait for GitHub Pages to publish the site.
+2. Under **Build and deployment**, select **Deploy from a branch**.
+3. Choose branch **main** and folder **/(root)**, then press **Save**.
+4. Wait for GitHub Pages to publish the site. The Pages URL will appear in that section.
 
-## Important browser limitations
-SONIQ plays files the user explicitly selects. Browsers do not allow a website to silently scan all phone storage. Supported codecs depend on the browser and device. Background playback, Picture-in-Picture, and PWA installation vary by platform. This web project is not a native Android APK; full Android library scanning, persistent background service, system equalizer, and advanced gesture controls require a separate Android app implementation.
+## Browser and Android limitations
+- A website cannot silently scan all phone storage. Users must select files or a folder and grant browser access.
+- File access is session-based; reselect media after a page reload.
+- Codec support depends on the browser and device hardware.
+- Background playback, PWA installation, equalizer behavior and Picture-in-Picture vary by platform/browser.
+- The playlist controls are a lightweight session feature; playlists are not yet stored permanently.
+- This repository is a web/PWA project, not a native Android APK. Full Android MediaStore scanning, persistent background service, system audio focus, advanced subtitles and system-level equalizer require a separate Android implementation.
 
 ## Privacy
-Selected media is played locally in the browser. This app does not upload media to a server. File access is session-based; reselect files after a page reload.
+Selected files are played locally using browser object URLs. SONIQ does not upload selected media to a server.
 
----
-**SONIQ** — Your media. Your moment.
+**SONIQ — Your media. Your moment.**
