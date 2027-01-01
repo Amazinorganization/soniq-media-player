@@ -573,6 +573,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        val permissions = if (Build.VERSION.SDK_INT >= 33)
+            arrayOf(Manifest.permission.READ_MEDIA_AUDIO, Manifest.permission.READ_MEDIA_VIDEO)
+        else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        if (permissions.all { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }) {
+            loadMedia()
+        }
+    }
+
     override fun onPause() {
         controller?.currentMediaItem?.localConfiguration?.uri?.let { uri ->
             getSharedPreferences("soniq_playback", MODE_PRIVATE).edit().putLong(uri.toString(), controller?.currentPosition ?: 0L).apply()
