@@ -233,7 +233,8 @@ class MainActivity : ComponentActivity() {
                                     contentDescription = "Album artwork",
                                     modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(26.dp)).pointerInput(track.uri) {
                                         var startY = 0f
-                                        var startVolume = 0 detectDragGestures(
+                                        var startVolume = 0
+                                        detectDragGestures(
                                         onDragStart = { startY = it.y; startVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) },
                                         onDragEnd = { volumeHintVersion++ },
                                         onDragCancel = { volumeHintVersion++ }
@@ -253,7 +254,8 @@ class MainActivity : ComponentActivity() {
                                 Box(
                                     Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(26.dp)).background(Color(0xFF302342)).pointerInput(track.uri) {
                                         var startY = 0f
-                                        var startVolume = 0 detectDragGestures(
+                                        var startVolume = 0
+                                        detectDragGestures(
                                         onDragStart = { startY = it.y; startVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) },
                                         onDragEnd = { volumeHintVersion++ },
                                         onDragCancel = { volumeHintVersion++ }
