@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,6 +46,7 @@ data class Track(val id: Long, val title: String, val artist: String, val uri: a
 @OptIn(UnstableApi::class)
 class MainActivity : ComponentActivity() {
     private var controller: MediaController? = null
+    private var controllerState by mutableStateOf<MediaController?>(null)
     private val tracks = mutableStateListOf<Track>()
     private var selectedTab by mutableIntStateOf(0)
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { loadMedia() }
@@ -53,7 +55,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
         val future = MediaController.Builder(this, token).buildAsync()
-        future.addListener({ controller = future.get() }, MoreExecutors.directExecutor())
+        future.addListener({ controller = future.get(); controllerState = controller }, MoreExecutors.directExecutor())
         requestMediaPermission()
 
         setContent {
@@ -66,6 +68,19 @@ class MainActivity : ComponentActivity() {
                 var currentTrack by remember { mutableStateOf<Track?>(null) }
                 var showPlayer by remember { mutableStateOf(false) }
                 var isPlaying by remember { mutableStateOf(false) }
+                var position by remember { mutableLongStateOf(0L) }
+                var duration by remember { mutableLongStateOf(0L) }
+                var speed by remember { mutableFloatStateOf(1f) }
+                val activeController = controllerState
+
+                LaunchedEffect(showPlayer, activeController) {
+                    while (showPlayer && activeController != null) {
+                        position = activeController.currentPosition.coerceAtLeast(0L)
+                        duration = activeController.duration.coerceAtLeast(0L)
+                        isPlaying = activeController.isPlaying
+                        delay(500)
+                    }
+                }
 
                 BackHandler(enabled = showPlayer) { showPlayer = false }
 
@@ -86,12 +101,12 @@ class MainActivity : ComponentActivity() {
                                 modifier = Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(18.dp)),
                                 factory = { context ->
                                     PlayerView(context).apply {
-                                        player = controller
+                                        player = activeController
                                         useController = true
                                         keepScreenOn = true
                                     }
                                 },
-                                update = { it.player = controller }
+                                update = { it.player = activeController }
                             )
                             Text(track.title, color = Color.White, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
                             Text("Video playback", color = Color.LightGray)
@@ -116,27 +131,44 @@ class MainActivity : ComponentActivity() {
                             Spacer(Modifier.height(28.dp))
                             Text(track.title, color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 2)
                             Text(track.artist, color = Color.LightGray, style = MaterialTheme.typography.titleMedium)
+                            Spacer(Modifier.height(18.dp))
+                            Slider(
+                                value = if (duration > 0) position.toFloat().coerceIn(0f, duration.toFloat()) else 0f,
+                                onValueChange = { position = it.toLong() },
+                                onValueChangeFinished = { activeController?.seekTo(position) },
+                                valueRange = 0f..(duration.coerceAtLeast(1L).toFloat())
+                            )
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(formatTime(position), color = Color.LightGray)
+                                Text(formatTime(duration), color = Color.LightGray)
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                                TextButton(onClick = {
+                                    speed = when (speed) { 0.75f -> 1f; 1f -> 1.25f; 1.25f -> 1.5f; 1.5f -> 2f; else -> 0.75f }
+                                    activeController?.setPlaybackSpeed(speed)
+                                }) { Text("Speed ${speed}x") }
+                            }
                             Spacer(Modifier.weight(1f))
                             PlayerButtons(
                                 playing = isPlaying,
-                                onPrevious = { controller?.seekToPreviousMediaItem() },
+                                onPrevious = { activeController?.seekToPreviousMediaItem() },
                                 onToggle = {
-                                    if (controller?.isPlaying == true) controller?.pause() else controller?.play()
-                                    isPlaying = controller?.isPlaying == true
+                                    if (activeController?.isPlaying == true) activeController.pause() else activeController?.play()
+                                    isPlaying = activeController?.isPlaying == true
                                 },
-                                onNext = { controller?.seekToNextMediaItem() }
+                                onNext = { activeController?.seekToNextMediaItem() }
                             )
                             Spacer(Modifier.height(30.dp))
                         }
 
                         if (track.video) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                                TextButton(onClick = { controller?.seekToPreviousMediaItem() }) { Text("Previous") }
+                                TextButton(onClick = { activeController?.seekToPreviousMediaItem() }) { Text("Previous") }
                                 TextButton(onClick = {
                                     if (controller?.isPlaying == true) controller?.pause() else controller?.play()
                                     isPlaying = controller?.isPlaying == true
                                 }) { Text(if (isPlaying) "Pause" else "Play") }
-                                TextButton(onClick = { controller?.seekToNextMediaItem() }) { Text("Next") }
+                                TextButton(onClick = { activeController?.seekToNextMediaItem() }) { Text("Next") }
                             }
                         }
                     }
@@ -167,9 +199,11 @@ class MainActivity : ComponentActivity() {
                                     modifier = Modifier.clickable {
                                         currentTrack = track
                                         showPlayer = true
-                                        controller?.apply {
+                                        controllerState?.apply {
+                                            val resume = getSharedPreferences("soniq_playback", MODE_PRIVATE).getLong(track.uri.toString(), 0L)
                                             setMediaItem(MediaItem.fromUri(track.uri))
                                             prepare()
+                                            seekTo(resume)
                                             play()
                                         }
                                         isPlaying = true
@@ -235,6 +269,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onPause() {
+        controller?.currentMediaItem?.localConfiguration?.uri?.let { uri ->
+            getSharedPreferences("soniq_playback", MODE_PRIVATE).edit().putLong(uri.toString(), controller?.currentPosition ?: 0L).apply()
+        }
+        super.onPause()
+    }
+
     override fun onDestroy() {
         controller?.release()
         controller = null
@@ -249,4 +290,10 @@ private fun PlayerButtons(playing: Boolean, onPrevious: () -> Unit, onToggle: ()
         Button(onClick = onToggle, modifier = Modifier.height(54.dp)) { Text(if (playing) "Ⅱ Pause" else "▶ Play") }
         TextButton(onClick = onNext) { Text("Next ▶") }
     }
+}
+
+
+private fun formatTime(milliseconds: Long): String {
+    val totalSeconds = (milliseconds / 1000L).coerceAtLeast(0L)
+    return "%d:%02d".format(totalSeconds / 60L, totalSeconds % 60L)
 }
