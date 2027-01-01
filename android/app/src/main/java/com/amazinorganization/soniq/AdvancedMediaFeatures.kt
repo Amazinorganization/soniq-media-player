@@ -151,6 +151,36 @@ class SoniqVault(private val context: Context) {
         }
     }
 
+    fun decryptToFile(encrypted: File, cacheDir: File): File {
+        require(encrypted.canonicalFile.parentFile == folder.canonicalFile) { "Not a SONIQ Vault file" }
+        val safeName = encrypted.name.removeSuffix(".soniqvault").replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val output = File(cacheDir, "soniq_vault_play_" + System.currentTimeMillis() + "_" + safeName)
+        try {
+            FileInputStream(encrypted).use { input ->
+                val ivSize = input.read()
+                require(ivSize in 12..16) { "Invalid vault header" }
+                val iv = ByteArray(ivSize)
+                require(input.read(iv) == ivSize) { "Invalid vault header" }
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
+                FileOutputStream(output).use { destination ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        cipher.update(buffer, 0, count)?.let { destination.write(it) }
+                    }
+                    destination.write(cipher.doFinal())
+                    destination.fd.sync()
+                }
+            }
+            return output
+        } catch (error: Exception) {
+            output.delete()
+            throw error
+        }
+    }
+
     fun files(): List<File> =
         folder.listFiles()?.filter { it.isFile && it.extension == "soniqvault" }
             ?.sortedByDescending { it.lastModified() } ?: emptyList()
