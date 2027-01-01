@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -30,11 +31,13 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
-import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.PlayerView
 import com.google.common.util.concurrent.MoreExecutors
 
 data class Track(val id: Long, val title: String, val artist: String, val uri: android.net.Uri, val video: Boolean)
@@ -52,6 +55,7 @@ class MainActivity : ComponentActivity() {
         val future = MediaController.Builder(this, token).buildAsync()
         future.addListener({ controller = future.get() }, MoreExecutors.directExecutor())
         requestMediaPermission()
+
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(
                 primary = Color(0xFFB388FF),
@@ -59,86 +63,120 @@ class MainActivity : ComponentActivity() {
                 surface = Color(0xFF171322)
             )) {
                 var query by remember { mutableStateOf("") }
-                var playing by remember { mutableStateOf("Choose a song to start") }
-                var artist by remember { mutableStateOf("SONIQ • Offline Player") }
-                var artwork by remember { mutableStateOf<Bitmap?>(null) }
+                var currentTrack by remember { mutableStateOf<Track?>(null) }
+                var showPlayer by remember { mutableStateOf(false) }
                 var isPlaying by remember { mutableStateOf(false) }
 
-                Column(Modifier.fillMaxSize().background(Color(0xFF090812)).padding(16.dp)) {
-                    Text("SONIQ", style = MaterialTheme.typography.headlineLarge, color = Color(0xFFCEB1FF), fontWeight = FontWeight.Bold)
-                    Text("Your offline music & video space", color = Color.LightGray)
-                    Spacer(Modifier.height(14.dp))
-                    OutlinedTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Search your library") },
-                        singleLine = true
-                    )
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        FilterChip(selectedTab == 0, { selectedTab = 0 }, label = { Text("Music") })
-                        FilterChip(selectedTab == 1, { selectedTab = 1 }, label = { Text("Videos") })
-                        TextButton(onClick = { requestMediaPermission() }) { Text("Rescan") }
-                    }
+                BackHandler(enabled = showPlayer) { showPlayer = false }
 
-                    Card(
-                        modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 10.dp),
-                        shape = RoundedCornerShape(22.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFF211A30))
+                if (showPlayer && currentTrack != null) {
+                    val track = currentTrack!!
+                    Column(
+                        Modifier.fillMaxSize().background(Color(0xFF090812)).padding(18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Column(Modifier.fillMaxWidth().padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("NOW PLAYING", color = Color(0xFFCEB1FF), style = MaterialTheme.typography.labelLarge)
-                            Spacer(Modifier.height(10.dp))
-                            if (artwork != null) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = { showPlayer = false }) { Text("‹ Library") }
+                            Spacer(Modifier.weight(1f))
+                            Text("SONIQ PLAYER", color = Color(0xFFCEB1FF), fontWeight = FontWeight.Bold)
+                        }
+
+                        if (track.video) {
+                            AndroidView(
+                                modifier = Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(18.dp)),
+                                factory = { context ->
+                                    PlayerView(context).apply {
+                                        player = controller
+                                        useController = true
+                                        keepScreenOn = true
+                                    }
+                                },
+                                update = { it.player = controller }
+                            )
+                            Text(track.title, color = Color.White, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
+                            Text("Video playback", color = Color.LightGray)
+                        } else {
+                            Spacer(Modifier.height(28.dp))
+                            val cover = remember(track.uri) { getArtwork(track.uri) }
+                            if (cover != null) {
                                 Image(
-                                    bitmap = artwork!!.asImageBitmap(),
+                                    bitmap = cover.asImageBitmap(),
                                     contentDescription = "Album artwork",
-                                    modifier = Modifier.size(176.dp).clip(RoundedCornerShape(18.dp)),
+                                    modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(26.dp)),
                                     contentScale = ContentScale.Crop
                                 )
                             } else {
                                 Box(
-                                    Modifier.size(176.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xFF34264A)),
+                                    Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(26.dp)).background(Color(0xFF302342)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text("♫", color = Color(0xFFCEB1FF), style = MaterialTheme.typography.displayLarge)
                                 }
                             }
-                            Spacer(Modifier.height(12.dp))
-                            Text(playing, color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 2)
-                            Text(artist, color = Color.LightGray, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
-                            Spacer(Modifier.height(8.dp))
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                                TextButton(onClick = { controller?.seekToPreviousMediaItem() }) { Text("◀ Previous") }
-                                Button(onClick = {
+                            Spacer(Modifier.height(28.dp))
+                            Text(track.title, color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 2)
+                            Text(track.artist, color = Color.LightGray, style = MaterialTheme.typography.titleMedium)
+                            Spacer(Modifier.weight(1f))
+                            PlayerButtons(
+                                playing = isPlaying,
+                                onPrevious = { controller?.seekToPreviousMediaItem() },
+                                onToggle = {
                                     if (controller?.isPlaying == true) controller?.pause() else controller?.play()
                                     isPlaying = controller?.isPlaying == true
-                                }) { Text(if (isPlaying) "Ⅱ Pause" else "▶ Play") }
-                                TextButton(onClick = { controller?.seekToNextMediaItem() }) { Text("Next ▶") }
+                                },
+                                onNext = { controller?.seekToNextMediaItem() }
+                            )
+                            Spacer(Modifier.height(30.dp))
+                        }
+
+                        if (track.video) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                                TextButton(onClick = { controller?.seekToPreviousMediaItem() }) { Text("Previous") }
+                                TextButton(onClick = {
+                                    if (controller?.isPlaying == true) controller?.pause() else controller?.play()
+                                    isPlaying = controller?.isPlaying == true
+                                }) { Text(if (isPlaying) "Pause" else "Play") }
+                                TextButton(onClick = { controller?.seekToNextMediaItem() }) { Text("Next") }
                             }
                         }
                     }
-
-                    Text(if (selectedTab == 0) "Your Music" else "Your Videos", color = Color(0xFFCEB1FF), style = MaterialTheme.typography.titleMedium)
-                    LazyColumn(Modifier.weight(1f)) {
-                        items(tracks.filter { it.video == (selectedTab == 1) && it.title.contains(query, true) }) { track ->
-                            ListItem(
-                                headlineContent = { Text(track.title, maxLines = 1) },
-                                supportingContent = { Text(track.artist, maxLines = 1) },
-                                colors = ListItemDefaults.colors(containerColor = Color(0xFF171322), headlineColor = Color.White, supportingColor = Color.LightGray),
-                                modifier = Modifier.clickable {
-                                    playing = track.title
-                                    artist = track.artist
-                                    artwork = if (track.video) null else getArtwork(track.uri)
-                                    controller?.apply {
-                                        setMediaItem(MediaItem.fromUri(track.uri))
-                                        prepare()
-                                        play()
+                } else {
+                    Column(Modifier.fillMaxSize().background(Color(0xFF090812)).padding(16.dp)) {
+                        Text("SONIQ", style = MaterialTheme.typography.headlineLarge, color = Color(0xFFCEB1FF), fontWeight = FontWeight.Bold)
+                        Text("Your offline music & video space", color = Color.LightGray)
+                        Spacer(Modifier.height(14.dp))
+                        OutlinedTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Search your library") },
+                            singleLine = true
+                        )
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            FilterChip(selectedTab == 0, { selectedTab = 0 }, label = { Text("Music") })
+                            FilterChip(selectedTab == 1, { selectedTab = 1 }, label = { Text("Videos") })
+                            TextButton(onClick = { requestMediaPermission() }) { Text("Rescan") }
+                        }
+                        Text(if (selectedTab == 0) "Your Music" else "Your Videos", color = Color(0xFFCEB1FF), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 10.dp))
+                        LazyColumn(Modifier.weight(1f)) {
+                            items(tracks.filter { it.video == (selectedTab == 1) && it.title.contains(query, true) }) { track ->
+                                ListItem(
+                                    headlineContent = { Text(track.title, maxLines = 1) },
+                                    supportingContent = { Text(track.artist, maxLines = 1) },
+                                    colors = ListItemDefaults.colors(containerColor = Color(0xFF171322), headlineColor = Color.White, supportingColor = Color.LightGray),
+                                    modifier = Modifier.clickable {
+                                        currentTrack = track
+                                        showPlayer = true
+                                        controller?.apply {
+                                            setMediaItem(MediaItem.fromUri(track.uri))
+                                            prepare()
+                                            play()
+                                        }
+                                        isPlaying = true
                                     }
-                                    isPlaying = true
-                                }
-                            )
-                            HorizontalDivider(color = Color(0xFF393243))
+                                )
+                                HorizontalDivider(color = Color(0xFF393243))
+                            }
                         }
                     }
                 }
@@ -201,5 +239,14 @@ class MainActivity : ComponentActivity() {
         controller?.release()
         controller = null
         super.onDestroy()
+    }
+}
+
+@Composable
+private fun PlayerButtons(playing: Boolean, onPrevious: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = onPrevious) { Text("◀ Previous") }
+        Button(onClick = onToggle, modifier = Modifier.height(54.dp)) { Text(if (playing) "Ⅱ Pause" else "▶ Play") }
+        TextButton(onClick = onNext) { Text("Next ▶") }
     }
 }
