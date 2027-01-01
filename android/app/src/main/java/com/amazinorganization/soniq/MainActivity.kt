@@ -82,6 +82,8 @@ class MainActivity : ComponentActivity() {
                 var sleepMinutes by remember { mutableIntStateOf(30) }
                 var sleepDeadline by remember { mutableLongStateOf(0L) }
                 var sleepRemaining by remember { mutableLongStateOf(0L) }
+                var gestureHint by remember { mutableStateOf("") }
+                var gestureHintVersion by remember { mutableIntStateOf(0) }
                 var favoritesOnly by remember { mutableStateOf(false) }
                 var favorites by remember { mutableStateOf(getSharedPreferences("soniq_library", MODE_PRIVATE).getStringSet("favorites", emptySet()) ?: emptySet()) }
                 var sortByName by remember { mutableStateOf(false) }
@@ -107,12 +109,16 @@ class MainActivity : ComponentActivity() {
 
                 LaunchedEffect(showPlayer, activeController) {
                     while (showPlayer && activeController != null) {
+                        val playingUri = activeController.currentMediaItem?.localConfiguration?.uri
+                        if (playingUri != null) tracks.firstOrNull { it.uri == playingUri }?.let { currentTrack = it }
                         position = activeController.currentPosition.coerceAtLeast(0L)
                         duration = activeController.duration.coerceAtLeast(0L)
                         isPlaying = activeController.isPlaying
                         delay(500)
                     }
                 }
+
+                LaunchedEffect(gestureHintVersion) { if (gestureHint.isNotEmpty()) { delay(850L); gestureHint = "" } }
 
                 BackHandler(enabled = showPlayer) { showPlayer = false }
 
@@ -160,14 +166,19 @@ class MainActivity : ComponentActivity() {
                                                 if (change.position.x < size.width / 2f) {
                                                     val attrs = window.attributes
                                                     val current = if (attrs.screenBrightness < 0f) 0.5f else attrs.screenBrightness
-                                                    attrs.screenBrightness = (current - drag.y / size.height).coerceIn(0.05f, 1f)
+                                                    val updated = (current - drag.y / size.height).coerceIn(0.05f, 1f)
+                                                    attrs.screenBrightness = updated
                                                     window.attributes = attrs
+                                                    gestureHint = "☀ Brightness ${(updated * 100).toInt()}%"
                                                 } else {
                                                     val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
                                                     val current = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
                                                     val delta = (-drag.y / size.height * max).toInt()
-                                                    audio.setStreamVolume(AudioManager.STREAM_MUSIC, (current + delta).coerceIn(0, max), 0)
+                                                    val updated = (current + delta).coerceIn(0, max)
+                                                    audio.setStreamVolume(AudioManager.STREAM_MUSIC, updated, 0)
+                                                    gestureHint = "Volume ${(updated * 100 / max.coerceAtLeast(1))}%"
                                                 }
+                                                gestureHintVersion++
                                             }
                                         }
                                     }
@@ -183,6 +194,13 @@ class MainActivity : ComponentActivity() {
                                     },
                                     update = { it.player = activeController }
                                 )
+                                if (gestureHint.isNotEmpty()) {
+                                    Surface(color = Color(0xCC171322), shape = RoundedCornerShape(22.dp),
+                                        modifier = Modifier.align(Alignment.Center)) {
+                                        Text(gestureHint, color = Color.White, fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 22.dp, vertical = 14.dp))
+                                    }
+                                }
                             }
                             Text(track.title, color = Color.White, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
                             Text("Video playback • Double tap: ±10s • Swipe: seek / brightness / volume", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
