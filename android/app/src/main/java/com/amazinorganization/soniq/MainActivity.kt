@@ -30,6 +30,9 @@ import android.media.AudioManager
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -99,6 +102,7 @@ class MainActivity : ComponentActivity() {
                 var favoritesOnly by remember { mutableStateOf(false) }
                 var favorites by remember { mutableStateOf(getSharedPreferences("soniq_library", MODE_PRIVATE).getStringSet("favorites", emptySet()) ?: emptySet()) }
                 var sortByName by remember { mutableStateOf(false) }
+                var gridView by remember { mutableStateOf(getSharedPreferences("soniq_library", MODE_PRIVATE).getBoolean("grid_view", false)) }
                 var folderFilter by remember { mutableStateOf("All folders") }
                 var formatFilter by remember { mutableStateOf("All formats") }
                 var playlistFilter by remember { mutableStateOf("All tracks") }
@@ -390,6 +394,7 @@ class MainActivity : ComponentActivity() {
                             FilterChip(selectedTab == 1, { selectedTab = 1; playlistFilter = "All tracks"; if (selectedScreen == 0) selectedScreen = 1 }, label = { Text("▣ Video") })
                             TextButton(onClick = { favoritesOnly = !favoritesOnly; selectedScreen = 1 }) { Text(if (favoritesOnly) "All" else "♥ Saved") }
                             TextButton(onClick = { sortByName = !sortByName; selectedScreen = 1 }) { Text(if (sortByName) "Newest" else "A–Z") }
+                            TextButton(onClick = { gridView = !gridView; getSharedPreferences("soniq_library", MODE_PRIVATE).edit().putBoolean("grid_view", gridView).apply() }) { Text(if (gridView) "☷ List" else "▦ Grid") }
                         }
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                             var folderMenu by remember { mutableStateOf(false) }
@@ -465,42 +470,96 @@ class MainActivity : ComponentActivity() {
                             }
                             else -> {
                                 Text(if (selectedTab == 0) "Made for your listening" else "Your videos", color = Color(0xFFE6E8F2), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 3.dp, top = 18.dp, bottom = 10.dp))
-                                LazyColumn(Modifier.weight(1f)) {
-                                    items(visibleTracks) { track ->
-                                        ListItem(
-                                            headlineContent = { Text(track.title, maxLines = 1, fontWeight = FontWeight.SemiBold) },
-                                            supportingContent = { Text("${track.artist}  ·  ${track.format}", maxLines = 1) },
-                                            leadingContent = { Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFF24243B)) { Text(if (track.video) "▶" else "♫", color = Color(0xFFA99BFF), modifier = Modifier.padding(12.dp)) } },
-                                            trailingContent = {
-                                                var menuOpen by remember(track.uri) { mutableStateOf(false) }
-                                                Box {
-                                                    TextButton(onClick = { menuOpen = true }) { Text("⋮", color = Color(0xFFB8BED0)) }
-                                                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                                                        DropdownMenuItem(text = { Text("Add to Vault") }, onClick = {
-                                                            menuOpen = false
-                                                            startActivity(Intent(this@MainActivity, VaultActivity::class.java)
-                                                                .putExtra("vault_add_uri", track.uri.toString())
-                                                                .putExtra("vault_add_name", track.title + "." + track.format.lowercase()))
-                                                        })
+                                if (gridView) {
+                                    LazyVerticalGrid(
+                                        columns = GridCells.Fixed(2),
+                                        modifier = Modifier.weight(1f),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        gridItems(visibleTracks) { track ->
+                                            var menuOpen by remember(track.uri) { mutableStateOf(false) }
+                                            Surface(
+                                                color = Color(0xAA171D2D),
+                                                shape = RoundedCornerShape(18.dp),
+                                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x224F8CFF)),
+                                                modifier = Modifier.fillMaxWidth().clickable {
+                                                    currentTrack = track
+                                                    showPlayer = true
+                                                    controllerState?.apply {
+                                                        val prefs = getSharedPreferences("soniq_playback", MODE_PRIVATE)
+                                                        val resume = prefs.getLong(track.uri.toString(), 0L)
+                                                        speed = prefs.getFloat("last_speed", 1f)
+                                                        val queue = tracks.filter { it.video == track.video }
+                                                        val startIndex = queue.indexOfFirst { it.uri == track.uri }.coerceAtLeast(0)
+                                                        setMediaItems(queue.map { MediaItem.fromUri(it.uri) }, startIndex, resume)
+                                                        prepare(); setPlaybackSpeed(speed); play()
                                                     }
+                                                    isPlaying = true
                                                 }
-                                            },
-                                            colors = ListItemDefaults.colors(containerColor = Color(0xAA171D2D), headlineColor = Color(0xFFF1F2F8), supportingColor = Color(0xFF9CA3B4)),
-                                            modifier = Modifier.padding(bottom = 10.dp).clip(RoundedCornerShape(20.dp)).border(1.dp, Color(0x184F8CFF), RoundedCornerShape(20.dp)).clickable {
-                                                currentTrack = track
-                                                showPlayer = true
-                                                controllerState?.apply {
-                                                    val prefs = getSharedPreferences("soniq_playback", MODE_PRIVATE)
-                                                    val resume = prefs.getLong(track.uri.toString(), 0L)
-                                                    speed = prefs.getFloat("last_speed", 1f)
-                                                    val queue = tracks.filter { it.video == track.video }
-                                                    val startIndex = queue.indexOfFirst { it.uri == track.uri }.coerceAtLeast(0)
-                                                    setMediaItems(queue.map { MediaItem.fromUri(it.uri) }, startIndex, resume)
-                                                    prepare(); setPlaybackSpeed(speed); play()
+                                            ) {
+                                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                                        Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFF24243B)) {
+                                                            Text(if (track.video) "▶" else "♫", color = Color(0xFFA99BFF), modifier = Modifier.padding(12.dp))
+                                                        }
+                                                        Spacer(Modifier.weight(1f))
+                                                        Box {
+                                                            TextButton(onClick = { menuOpen = true }, contentPadding = PaddingValues(4.dp)) { Text("⋮", color = Color(0xFFB8BED0)) }
+                                                            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                                                DropdownMenuItem(text = { Text("Add to Vault") }, onClick = {
+                                                                    menuOpen = false
+                                                                    startActivity(Intent(this@MainActivity, VaultActivity::class.java)
+                                                                        .putExtra("vault_add_uri", track.uri.toString())
+                                                                        .putExtra("vault_add_name", track.title + "." + track.format.lowercase()))
+                                                                })
+                                                            }
+                                                        }
+                                                    }
+                                                    Text(track.title, color = Color(0xFFF1F2F8), fontWeight = FontWeight.SemiBold, maxLines = 2)
+                                                    Text("${track.artist} · ${track.format}", color = Color(0xFF9CA3B4), style = MaterialTheme.typography.bodySmall, maxLines = 1)
                                                 }
-                                                isPlaying = true
                                             }
-                                        )
+                                        }
+                                    }
+                                } else {
+                                    LazyColumn(Modifier.weight(1f)) {
+                                        items(visibleTracks) { track ->
+                                            ListItem(
+                                                headlineContent = { Text(track.title, maxLines = 1, fontWeight = FontWeight.SemiBold) },
+                                                supportingContent = { Text("${track.artist}  ·  ${track.format}", maxLines = 1) },
+                                                leadingContent = { Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFF24243B)) { Text(if (track.video) "▶" else "♫", color = Color(0xFFA99BFF), modifier = Modifier.padding(12.dp)) } },
+                                                trailingContent = {
+                                                    var menuOpen by remember(track.uri) { mutableStateOf(false) }
+                                                    Box {
+                                                        TextButton(onClick = { menuOpen = true }) { Text("⋮", color = Color(0xFFB8BED0)) }
+                                                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                                            DropdownMenuItem(text = { Text("Add to Vault") }, onClick = {
+                                                                menuOpen = false
+                                                                startActivity(Intent(this@MainActivity, VaultActivity::class.java)
+                                                                    .putExtra("vault_add_uri", track.uri.toString())
+                                                                    .putExtra("vault_add_name", track.title + "." + track.format.lowercase()))
+                                                            })
+                                                        }
+                                                    }
+                                                },
+                                                colors = ListItemDefaults.colors(containerColor = Color(0xAA171D2D), headlineColor = Color(0xFFF1F2F8), supportingColor = Color(0xFF9CA3B4)),
+                                                modifier = Modifier.padding(bottom = 10.dp).clip(RoundedCornerShape(20.dp)).border(1.dp, Color(0x184F8CFF), RoundedCornerShape(20.dp)).clickable {
+                                                    currentTrack = track
+                                                    showPlayer = true
+                                                    controllerState?.apply {
+                                                        val prefs = getSharedPreferences("soniq_playback", MODE_PRIVATE)
+                                                        val resume = prefs.getLong(track.uri.toString(), 0L)
+                                                        speed = prefs.getFloat("last_speed", 1f)
+                                                        val queue = tracks.filter { it.video == track.video }
+                                                        val startIndex = queue.indexOfFirst { it.uri == track.uri }.coerceAtLeast(0)
+                                                        setMediaItems(queue.map { MediaItem.fromUri(it.uri) }, startIndex, resume)
+                                                        prepare(); setPlaybackSpeed(speed); play()
+                                                    }
+                                                    isPlaying = true
+                                                }
+                                            )
+                                        }
                                     }
                                 }
                             }
