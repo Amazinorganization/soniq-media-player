@@ -30,7 +30,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.MessageDigest
 import java.security.SecureRandom
-import java.util.Base64
+import android.util.Base64
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 
@@ -119,13 +119,13 @@ class VaultActivity : FragmentActivity() {
 
     private fun savePassword(password: String) {
         val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
-        prefs.edit().putString("salt", Base64.getEncoder().encodeToString(salt))
-            .putString("hash", Base64.getEncoder().encodeToString(passwordHash(password, salt))).apply()
+        prefs.edit().putString("salt", Base64.encodeToString(salt, Base64.NO_WRAP))
+            .putString("hash", Base64.encodeToString(passwordHash(password, salt), Base64.NO_WRAP)).apply()
     }
 
     private fun verifyPassword(password: String): Boolean = try {
-        val salt = Base64.getDecoder().decode(prefs.getString("salt", "") ?: "")
-        val expected = Base64.getDecoder().decode(prefs.getString("hash", "") ?: "")
+        val salt = Base64.decode(prefs.getString("salt", "") ?: "", Base64.NO_WRAP)
+        val expected = Base64.decode(prefs.getString("hash", "") ?: "", Base64.NO_WRAP)
         MessageDigest.isEqual(expected, passwordHash(password, salt))
     } catch (_: Exception) { false }
 
