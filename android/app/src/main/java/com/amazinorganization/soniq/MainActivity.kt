@@ -79,6 +79,7 @@ class MainActivity : ComponentActivity() {
                 surfaceVariant = Color(0xFF1B2032)
             )) {
                 var query by remember { mutableStateOf("") }
+                var selectedScreen by remember { mutableIntStateOf(0) }
                 var currentTrack by remember { mutableStateOf<Track?>(null) }
                 var showPlayer by remember { mutableStateOf(false) }
                 var isPlaying by remember { mutableStateOf(false) }
@@ -381,10 +382,10 @@ class MainActivity : ComponentActivity() {
                             colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Color(0xFF7770E8), unfocusedBorderColor = Color(0x334C5674), focusedContainerColor = Color(0x66182032), unfocusedContainerColor = Color(0x55151A29))
                         )
                         Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
-                            FilterChip(selectedTab == 0, { selectedTab = 0; playlistFilter = "All tracks" }, label = { Text("♫ Audio") })
-                            FilterChip(selectedTab == 1, { selectedTab = 1; playlistFilter = "All tracks" }, label = { Text("▣ Video") })
-                            TextButton(onClick = { favoritesOnly = !favoritesOnly }) { Text(if (favoritesOnly) "All" else "♥ Saved") }
-                            TextButton(onClick = { sortByName = !sortByName }) { Text(if (sortByName) "Newest" else "A–Z") }
+                            FilterChip(selectedTab == 0, { selectedTab = 0; playlistFilter = "All tracks"; if (selectedScreen == 0) selectedScreen = 1 }, label = { Text("♫ Audio") })
+                            FilterChip(selectedTab == 1, { selectedTab = 1; playlistFilter = "All tracks"; if (selectedScreen == 0) selectedScreen = 1 }, label = { Text("▣ Video") })
+                            TextButton(onClick = { favoritesOnly = !favoritesOnly; selectedScreen = 1 }) { Text(if (favoritesOnly) "All" else "♥ Saved") }
+                            TextButton(onClick = { sortByName = !sortByName; selectedScreen = 1 }) { Text(if (sortByName) "Newest" else "A–Z") }
                         }
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                             var folderMenu by remember { mutableStateOf(false) }
@@ -417,32 +418,91 @@ class MainActivity : ComponentActivity() {
                             TextButton(onClick = { requestMediaPermission() }) { Text("↻") }
                         }
                         Text("$folderFilter  ·  $formatFilter", color = Color(0xFF858DA2), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 4.dp, top = 2.dp))
-                        Text(if (selectedTab == 0) "Your music" else "Your videos", color = Color(0xFFE6E8F2), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 3.dp, top = 18.dp, bottom = 10.dp))
                         val savedUris = if (playlistFilter == "All tracks") emptySet() else getSharedPreferences("soniq_playlists", MODE_PRIVATE).getStringSet(playlistFilter, emptySet()) ?: emptySet()
-                        val visibleTracks = (if (sortByName) tracks.sortedBy { it.title.lowercase() } else tracks).filter { it.video == (selectedTab == 1) && it.title.contains(query, true) && (folderFilter == "All folders" || it.folder == folderFilter) && (formatFilter == "All formats" || it.format.equals(formatFilter, true)) && (!favoritesOnly || favorites.contains(it.uri.toString())) && (playlistFilter == "All tracks" || savedUris.contains(it.uri.toString())) }
-                        LazyColumn(Modifier.weight(1f)) {
-                            items(visibleTracks) { track ->
-                                ListItem(
-                                    headlineContent = { Text(track.title, maxLines = 1) },
-                                    supportingContent = { Text(track.artist, maxLines = 1) },
-                                    colors = ListItemDefaults.colors(containerColor = Color(0xAA171D2D), headlineColor = Color(0xFFF1F2F8), supportingColor = Color(0xFF9CA3B4)),
-                                    modifier = Modifier.padding(bottom = 9.dp).clip(RoundedCornerShape(18.dp)).border(1.dp, Color(0x224F8CFF), RoundedCornerShape(18.dp)).clickable {
-                                        currentTrack = track
-                                        showPlayer = true
-                                        controllerState?.apply {
-                                            val prefs = getSharedPreferences("soniq_playback", MODE_PRIVATE)
-                                            val resume = prefs.getLong(track.uri.toString(), 0L)
-                                            speed = prefs.getFloat("last_speed", 1f)
-                                            val queue = tracks.filter { it.video == track.video }
-                                            val startIndex = queue.indexOfFirst { it.uri == track.uri }.coerceAtLeast(0)
-                                            setMediaItems(queue.map { MediaItem.fromUri(it.uri) }, startIndex, resume)
-                                            prepare()
-                                            setPlaybackSpeed(speed)
-                                            play()
+                        val libraryTracks = tracks.filter { it.video == (selectedTab == 1) }
+                        val visibleTracks = (if (sortByName) libraryTracks.sortedBy { it.title.lowercase() } else libraryTracks).filter { it.title.contains(query, true) && (folderFilter == "All folders" || it.folder == folderFilter) && (formatFilter == "All formats" || it.format.equals(formatFilter, true)) && (!favoritesOnly || favorites.contains(it.uri.toString())) && (playlistFilter == "All tracks" || savedUris.contains(it.uri.toString())) }
+                        when (selectedScreen) {
+                            2 -> {
+                                Text("Your folders", color = Color(0xFFE6E8F2), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 18.dp, bottom = 12.dp))
+                                LazyColumn(Modifier.weight(1f)) {
+                                    items(libraryTracks.map { it.folder }.distinct().sorted()) { folder ->
+                                        Surface(color = Color(0xAA171D2D), shape = RoundedCornerShape(18.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x224F8CFF)), modifier = Modifier.fillMaxWidth().padding(bottom = 9.dp).clickable { folderFilter = folder; selectedScreen = 1 }) {
+                                            Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                Text("▱", color = Color(0xFFA99BFF), style = MaterialTheme.typography.titleLarge)
+                                                Spacer(Modifier.width(14.dp))
+                                                Column(Modifier.weight(1f)) { Text(folder, color = Color(0xFFF1F2F8), fontWeight = FontWeight.SemiBold); Text("${libraryTracks.count { it.folder == folder }} items", color = Color(0xFF9CA3B4), style = MaterialTheme.typography.bodySmall) }
+                                                Text("›", color = Color(0xFF9CA3B4), style = MaterialTheme.typography.titleLarge)
+                                            }
                                         }
-                                        isPlaying = true
                                     }
-                                )
+                                }
+                            }
+                            3 -> {
+                                Text("Your playlists", color = Color(0xFFE6E8F2), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 18.dp, bottom = 12.dp))
+                                LazyColumn(Modifier.weight(1f)) {
+                                    item { Surface(color = Color(0xAA171D2D), shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 9.dp).clickable { playlistFilter = "All tracks"; selectedScreen = 1 }) { Text("All tracks", color = Color.White, modifier = Modifier.padding(18.dp)) } }
+                                    items(playlists) { name ->
+                                        val uris = getSharedPreferences("soniq_playlists", MODE_PRIVATE).getStringSet(name, emptySet()) ?: emptySet()
+                                        Surface(color = Color(0xAA171D2D), shape = RoundedCornerShape(18.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x224F8CFF)), modifier = Modifier.fillMaxWidth().padding(bottom = 9.dp).clickable { playlistFilter = name; selectedScreen = 1 }) {
+                                            Column(Modifier.padding(18.dp)) { Text(name, color = Color(0xFFF1F2F8), fontWeight = FontWeight.SemiBold); Text("${uris.size} tracks", color = Color(0xFF9CA3B4), style = MaterialTheme.typography.bodySmall) }
+                                        }
+                                    }
+                                }
+                            }
+                            4 -> {
+                                Text("Browse formats", color = Color(0xFFE6E8F2), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 18.dp, bottom = 12.dp))
+                                LazyColumn(Modifier.weight(1f)) {
+                                    items(libraryTracks.map { it.format }.distinct().sorted()) { fmt ->
+                                        Surface(color = Color(0xAA171D2D), shape = RoundedCornerShape(18.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x224F8CFF)), modifier = Modifier.fillMaxWidth().padding(bottom = 9.dp).clickable { formatFilter = fmt; selectedScreen = 1 }) {
+                                            Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) { Text(fmt, color = Color(0xFFA99BFF), fontWeight = FontWeight.Bold); Spacer(Modifier.width(16.dp)); Text("${libraryTracks.count { it.format == fmt }} files", color = Color(0xFF9CA3B4)) }
+                                        }
+                                    }
+                                }
+                            }
+                            else -> {
+                                Text(if (selectedTab == 0) "Made for your listening" else "Your videos", color = Color(0xFFE6E8F2), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 3.dp, top = 18.dp, bottom = 10.dp))
+                                LazyColumn(Modifier.weight(1f)) {
+                                    items(visibleTracks) { track ->
+                                        ListItem(
+                                            headlineContent = { Text(track.title, maxLines = 1, fontWeight = FontWeight.SemiBold) },
+                                            supportingContent = { Text("${track.artist}  ·  ${track.format}", maxLines = 1) },
+                                            leadingContent = { Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFF24243B)) { Text(if (track.video) "▶" else "♫", color = Color(0xFFA99BFF), modifier = Modifier.padding(12.dp)) } },
+                                            trailingContent = { Text("•••", color = Color(0xFF858DA2)) },
+                                            colors = ListItemDefaults.colors(containerColor = Color(0xAA171D2D), headlineColor = Color(0xFFF1F2F8), supportingColor = Color(0xFF9CA3B4)),
+                                            modifier = Modifier.padding(bottom = 10.dp).clip(RoundedCornerShape(20.dp)).border(1.dp, Color(0x184F8CFF), RoundedCornerShape(20.dp)).clickable {
+                                                currentTrack = track
+                                                showPlayer = true
+                                                controllerState?.apply {
+                                                    val prefs = getSharedPreferences("soniq_playback", MODE_PRIVATE)
+                                                    val resume = prefs.getLong(track.uri.toString(), 0L)
+                                                    speed = prefs.getFloat("last_speed", 1f)
+                                                    val queue = tracks.filter { it.video == track.video }
+                                                    val startIndex = queue.indexOfFirst { it.uri == track.uri }.coerceAtLeast(0)
+                                                    setMediaItems(queue.map { MediaItem.fromUri(it.uri) }, startIndex, resume)
+                                                    prepare(); setPlaybackSpeed(speed); play()
+                                                }
+                                                isPlaying = true
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Surface(color = Color(0xDD151A29), shape = RoundedCornerShape(24.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x224F8CFF)), modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically) {
+                                listOf("Home", "Music", "Folders", "Playlists", "Formats").forEachIndexed { index, label ->
+                                    val active = selectedScreen == index
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clip(RoundedCornerShape(14.dp)).clickable {
+                                        selectedScreen = index
+                                        if (index == 0 || index == 1) { selectedTab = 0; folderFilter = "All folders"; formatFilter = "All formats"; playlistFilter = "All tracks" }
+                                        if (index == 2) { selectedTab = 0; folderFilter = "All folders" }
+                                        if (index == 3) { selectedTab = 0 }
+                                        if (index == 4) { selectedTab = 0; formatFilter = "All formats" }
+                                    }.padding(horizontal = 7.dp, vertical = 5.dp)) {
+                                        Text(listOf("⌂", "♫", "▱", "▤", "▦")[index], color = if (active) Color(0xFF9A8BFF) else Color(0xFF8C93A5), style = MaterialTheme.typography.titleMedium)
+                                        Text(label, color = if (active) Color(0xFFE5E2FF) else Color(0xFF8C93A5), style = MaterialTheme.typography.labelSmall, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
+                                    }
+                                }
                             }
                         }
                     }
