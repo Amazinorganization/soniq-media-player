@@ -12,7 +12,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.biometric.BiometricManager
@@ -26,7 +26,7 @@ import java.io.File
 
 private data class VaultSource(val uri: Uri, val name: String, val kind: String)
 
-class VaultActivity : ComponentActivity() {
+class VaultActivity : FragmentActivity() {
     private val vault by lazy { SoniqVault(this) }
     private var selectedEncrypted: File? = null
     private var pendingDeleteUri: Uri? = null
