@@ -174,7 +174,10 @@ class MainActivity : ComponentActivity() {
             MediaStore.Video.Media.EXTERNAL_CONTENT_URI to true
         )
         collections.forEach { (uri, isVideo) ->
-            val projection = arrayOf(
+            val projection = if (isVideo) arrayOf(
+                MediaStore.MediaColumns._ID,
+                MediaStore.MediaColumns.TITLE
+            ) else arrayOf(
                 MediaStore.MediaColumns._ID,
                 MediaStore.MediaColumns.TITLE,
                 MediaStore.Audio.Media.ARTIST
