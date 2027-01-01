@@ -471,10 +471,6 @@ class MainActivity : ComponentActivity() {
                 MediaStore.MediaColumns.RELATIVE_PATH,
                 MediaStore.MediaColumns.MIME_TYPE,
                 MediaStore.MediaColumns.DISPLAY_NAME
-            ) else arrayOf(
-                MediaStore.MediaColumns._ID,
-                MediaStore.MediaColumns.TITLE,
-                MediaStore.Audio.Media.ARTIST
             )
             contentResolver.query(uri, projection, null, null, MediaStore.MediaColumns.DATE_ADDED + " DESC")?.use { cursor ->
                 val idCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
