@@ -1,14 +1,16 @@
 package com.amazinorganization.soniq
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.RecoverableSecurityException
-import android.content.IntentSender
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
+import android.text.InputType
 import android.view.Gravity
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -19,203 +21,155 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.media3.common.MediaItem
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.Base64
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
 
-private data class VaultSource(val uri: Uri, val name: String, val kind: String)
+private data class VaultSource(val uri: Uri, val name: String)
 
 class VaultActivity : FragmentActivity() {
     private val vault by lazy { SoniqVault(this) }
-    private var selectedEncrypted: File? = null
-    private var pendingDeleteUri: Uri? = null
+    private val prefs by lazy { getSharedPreferences("soniq_vault_security", MODE_PRIVATE) }
     private lateinit var status: TextView
-    private lateinit var sourceList: LinearLayout
     private lateinit var vaultList: LinearLayout
-    private lateinit var prompt: BiometricPrompt
+    private lateinit var playerView: PlayerView
+    private var player: ExoPlayer? = null
     private var unlocked = false
+    private var pendingDeleteUri: Uri? = null
 
-    private val deleteConsent = registerForActivityResult(
-        ActivityResultContracts.StartIntentSenderForResult()
-    ) { result ->
+    private val deleteConsent = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
         val uri = pendingDeleteUri
         pendingDeleteUri = null
-        if (result.resultCode == Activity.RESULT_OK && uri != null) {
-            cleanSoniqReferences(uri)
-            status.text = "Moved successfully. Original removed from phone library and SONIQ."
-        } else {
-            status.text = "Encrypted copy is safe in Vault. Original was kept because deletion was not approved."
-        }
-        loadSources()
+        if (result.resultCode == Activity.RESULT_OK && uri != null) cleanSoniqReferences(uri)
+        status.text = if (result.resultCode == Activity.RESULT_OK) "Added to Vault; original removed." else "Encrypted in Vault; original remains."
         refreshVault()
-    }
-
-    private val restorePicker = registerForActivityResult(
-        ActivityResultContracts.CreateDocument("*/*")
-    ) { uri ->
-        val encrypted = selectedEncrypted
-        if (uri != null && encrypted != null) {
-            lifecycleScope.launch {
-                val result = withContext(Dispatchers.IO) {
-                    runCatching { vault.decryptToUri(encrypted, uri) }
-                }
-                status.text = if (result.isSuccess) "Restored to the location you selected."
-                else "Restore failed: ${result.exceptionOrNull()?.message ?: "Unknown error"}"
-            }
-        }
-        selectedEncrypted = null
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        buildUi()
-        setupBiometric()
-    }
-
-    private fun buildUi() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(20, 24, 20, 20)
+            setPadding(18, 22, 18, 18)
             setBackgroundColor(0xFF0B0D14.toInt())
         }
         root.addView(TextView(this).apply {
-            text = "SONIQ PRIVATE VAULT"
-            textSize = 22f
-            setTextColor(0xFFE9E8FF.toInt())
-            gravity = Gravity.CENTER_VERTICAL
-        })
-        root.addView(TextView(this).apply {
-            text = "Unlock with fingerprint / device screen lock. Choose media already detected by SONIQ, then Move to Vault."
-            textSize = 14f
-            setTextColor(0xFFB8BED0.toInt())
-            setPadding(0, 10, 0, 12)
+            text = "SONIQ PRIVATE VAULT"; textSize = 22f
+            setTextColor(0xFFE9E8FF.toInt()); gravity = Gravity.CENTER_VERTICAL
         })
         status = TextView(this).apply {
-            text = "Vault is locked."
-            textSize = 14f
-            setTextColor(0xFFB8BED0.toInt())
-            setPadding(0, 8, 0, 12)
+            text = "Locked"; textSize = 14f; setTextColor(0xFFB8BED0.toInt())
+            setPadding(0, 10, 0, 12)
         }
         root.addView(status)
+        playerView = PlayerView(this).apply {
+            useController = true
+            visibility = android.view.View.GONE
+        }
+        root.addView(playerView, LinearLayout.LayoutParams(-1, 230))
         root.addView(TextView(this).apply {
-            text = "SONIQ LIBRARY · AUDIO & VIDEO"
-            textSize = 16f
-            setTextColor(0xFFC6B8FF.toInt())
-            setPadding(0, 10, 0, 8)
-        })
-        sourceList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(sourceList)
-        root.addView(TextView(this).apply {
-            text = "ENCRYPTED VAULT"
-            textSize = 16f
-            setTextColor(0xFFC6B8FF.toInt())
-            setPadding(0, 18, 0, 8)
+            text = "PRIVATE MEDIA"; textSize = 16f
+            setTextColor(0xFFC6B8FF.toInt()); setPadding(0, 16, 0, 8)
         })
         vaultList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(vaultList)
-        root.addView(Button(this).apply {
-            text = "Lock & Close"
-            setOnClickListener { finish() }
-        })
-        val scroll = ScrollView(this).apply { addView(root) }
-        setContentView(scroll)
+        root.addView(Button(this).apply { text = "Lock & Close"; setOnClickListener { lockAndClose() } })
+        setContentView(ScrollView(this).apply { addView(root) })
+        beginSecurityFlow()
     }
 
-    private fun setupBiometric() {
-        val authenticators = if (Build.VERSION.SDK_INT >= 30)
-            BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
-        else BiometricManager.Authenticators.BIOMETRIC_STRONG
-        val manager = BiometricManager.from(this)
-        if (manager.canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
-            status.text = "Set up a fingerprint or secure screen lock on this phone to use Vault."
-            sourceList.removeAllViews()
-            vaultList.removeAllViews()
+    private fun beginSecurityFlow() {
+        if (!prefs.getBoolean("privacy_accepted", false)) {
+            AlertDialog.Builder(this).setTitle("SONIQ Vault · Privacy")
+                .setMessage("Vault encrypts selected SONIQ media on this phone and hides it from the SONIQ library. Keep your password safe: forgotten passwords may make encrypted media unrecoverable. Android may ask permission to remove the original.")
+                .setCancelable(false)
+                .setPositiveButton("Continue") { _, _ -> showPasswordDialog(true) }
+                .setNegativeButton("Exit") { _, _ -> finish() }.show()
+        } else showPasswordDialog(false)
+    }
+
+    private fun showPasswordDialog(create: Boolean) {
+        val field = EditText(this).apply {
+            hint = if (create) "Create password (8+ characters)" else "Enter Vault password"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        AlertDialog.Builder(this).setTitle(if (create) "Create Vault password" else "Verify Vault password")
+            .setView(field).setCancelable(false)
+            .setPositiveButton(if (create) "Save password" else "Unlock") { _, _ ->
+                val password = field.text.toString()
+                if (create && password.length >= 8) {
+                    savePassword(password)
+                    prefs.edit().putBoolean("privacy_accepted", true).apply()
+                    authenticateFingerprint()
+                } else if (!create && verifyPassword(password)) authenticateFingerprint()
+                else {
+                    status.text = if (create) "Use at least 8 characters." else "Wrong password."
+                    showPasswordDialog(create)
+                }
+            }.setNegativeButton("Cancel") { _, _ -> finish() }.show()
+    }
+
+    private fun savePassword(password: String) {
+        val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        prefs.edit().putString("salt", Base64.getEncoder().encodeToString(salt))
+            .putString("hash", Base64.getEncoder().encodeToString(passwordHash(password, salt))).apply()
+    }
+
+    private fun verifyPassword(password: String): Boolean = try {
+        val salt = Base64.getDecoder().decode(prefs.getString("salt", "") ?: "")
+        val expected = Base64.getDecoder().decode(prefs.getString("hash", "") ?: "")
+        MessageDigest.isEqual(expected, passwordHash(password, salt))
+    } catch (_: Exception) { false }
+
+    private fun passwordHash(password: String, salt: ByteArray): ByteArray {
+        val spec = PBEKeySpec(password.toCharArray(), salt, 120000, 256)
+        return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+    }
+
+    private fun authenticateFingerprint() {
+        val auth = BiometricManager.Authenticators.BIOMETRIC_STRONG
+        if (BiometricManager.from(this).canAuthenticate(auth) != BiometricManager.BIOMETRIC_SUCCESS) {
+            status.text = "Set up fingerprint in Android Settings to use Vault."
             return
         }
-        val executor = ContextCompat.getMainExecutor(this)
-        prompt = BiometricPrompt(this, executor, object : BiometricPrompt.AuthenticationCallback() {
-            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                unlocked = true
-                status.text = "Vault unlocked."
-                loadSources()
-                refreshVault()
-            }
-            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                status.text = "Authentication cancelled or failed: $errString"
-                if (!unlocked) finish()
-            }
-            override fun onAuthenticationFailed() {
-                status.text = "Fingerprint not recognized. Try again."
-            }
-        })
-        val info = BiometricPrompt.PromptInfo.Builder()
-            .setTitle("Unlock SONIQ Vault")
-            .setSubtitle("Verify your fingerprint or device screen lock")
-            .setAllowedAuthenticators(authenticators)
-            .build()
-        prompt.authenticate(info)
-    }
-
-    private fun loadSources() {
-        if (!unlocked) return
-        sourceList.removeAllViews()
-        val sources = mutableListOf<VaultSource>()
-        val collections = listOf(
-            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI to "AUDIO",
-            MediaStore.Video.Media.EXTERNAL_CONTENT_URI to "VIDEO"
-        )
-        collections.forEach { (collection, kind) ->
-            val projection = arrayOf(
-                MediaStore.MediaColumns._ID,
-                MediaStore.MediaColumns.DISPLAY_NAME,
-                MediaStore.MediaColumns.MIME_TYPE
-            )
-            contentResolver.query(collection, projection, null, null,
-                MediaStore.MediaColumns.DATE_ADDED + " DESC")?.use { cursor ->
-                val idCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
-                val nameCol = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
-                val mimeCol = cursor.getColumnIndex(MediaStore.MediaColumns.MIME_TYPE)
-                while (cursor.moveToNext()) {
-                    val id = cursor.getLong(idCol)
-                    val name = cursor.getString(nameCol) ?: "media_$id"
-                    val mime = if (mimeCol >= 0) cursor.getString(mimeCol).orEmpty() else ""
-                    if (mime.startsWith("audio/") || mime.startsWith("video/")) {
-                        sources.add(VaultSource(
-                            android.content.ContentUris.withAppendedId(collection, id), name, kind
-                        ))
+        val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this),
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    unlocked = true
+                    status.text = "Vault unlocked."
+                    refreshVault()
+                    val raw = intent.getStringExtra("vault_add_uri")
+                    if (raw != null) {
+                        val name = intent.getStringExtra("vault_add_name") ?: "media_file"
+                        intent.removeExtra("vault_add_uri")
+                        addToVault(VaultSource(Uri.parse(raw), name))
                     }
                 }
-            }
-        }
-        if (sources.isEmpty()) {
-            sourceList.addView(label("No audio or video found in SONIQ library."))
-            return
-        }
-        sources.forEach { source ->
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(12, 10, 12, 10)
-                setBackgroundColor(0xFF171B2D.toInt())
-            }
-            row.addView(label("${source.kind} · ${source.name}", 0xFFE9E8FF.toInt()))
-            row.addView(Button(this).apply {
-                text = "Encrypt & Move to Vault"
-                setOnClickListener { moveToVault(source) }
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    status.text = "Fingerprint verification cancelled or failed."
+                    finish()
+                }
+                override fun onAuthenticationFailed() { status.text = "Fingerprint not recognized." }
             })
-            sourceList.addView(row)
-        }
+        prompt.authenticate(BiometricPrompt.PromptInfo.Builder().setTitle("Unlock SONIQ Vault")
+            .setSubtitle("Password verified · Confirm fingerprint")
+            .setAllowedAuthenticators(auth).build())
     }
 
-    private fun moveToVault(source: VaultSource) {
-        if (!unlocked) return
-        status.text = "Encrypting ${source.name}…"
+    private fun addToVault(source: VaultSource) {
+        status.text = "Encrypting " + source.name + "…"
         lifecycleScope.launch {
-            val encrypted = withContext(Dispatchers.IO) {
-                runCatching { vault.encryptUri(source.uri, source.name) }
-            }.getOrNull()
+            val encrypted = withContext(Dispatchers.IO) { runCatching { vault.encryptUri(source.uri, source.name) }.getOrNull() }
             if (encrypted == null) {
-                status.text = "Encryption failed. Original file has not been touched."
+                status.text = "Encryption failed. Original was not touched."
                 return@launch
             }
             refreshVault()
@@ -229,32 +183,20 @@ class VaultActivity : FragmentActivity() {
                 pendingDeleteUri = uri
                 val request = MediaStore.createDeleteRequest(contentResolver, listOf(uri))
                 deleteConsent.launch(IntentSenderRequest.Builder(request.intentSender).build())
-                status.text = "Encrypted. Confirm Android's removal prompt to complete the move."
             } else {
-                val deleted = try {
-                    contentResolver.delete(uri, null, null) > 0
-                } catch (security: SecurityException) {
-                    if (Build.VERSION.SDK_INT == 29 && security is RecoverableSecurityException) {
+                val deleted = try { contentResolver.delete(uri, null, null) > 0 }
+                catch (e: SecurityException) {
+                    if (Build.VERSION.SDK_INT == 29 && e is RecoverableSecurityException) {
                         pendingDeleteUri = uri
-                        deleteConsent.launch(
-                            IntentSenderRequest.Builder(security.userAction.actionIntent.intentSender).build()
-                        )
-                        status.text = "Approve Android's prompt to remove the original."
+                        deleteConsent.launch(IntentSenderRequest.Builder(e.userAction.actionIntent.intentSender).build())
                         return
                     }
                     false
                 }
-                if (deleted) {
-                    cleanSoniqReferences(uri)
-                    status.text = "Moved. Original removed from the SONIQ media library."
-                } else {
-                    status.text = "Encrypted copy saved. Android did not allow removing the original."
-                }
-                loadSources()
+                if (deleted) cleanSoniqReferences(uri)
+                status.text = if (deleted) "Added to Vault; original removed." else "Encrypted in Vault; original remains."
             }
-        } catch (error: Exception) {
-            status.text = "Encrypted copy saved; original kept. ${error.message ?: ""}"
-        }
+        } catch (_: Exception) { status.text = "Encrypted in Vault; Android kept the original." }
         refreshVault()
     }
 
@@ -272,36 +214,49 @@ class VaultActivity : FragmentActivity() {
     }
 
     private fun refreshVault() {
-        if (!unlocked || !::vaultList.isInitialized) return
+        if (!unlocked) return
         vaultList.removeAllViews()
         val files = vault.files()
-        if (files.isEmpty()) {
-            vaultList.addView(label("Vault is empty."))
-            return
-        }
+        if (files.isEmpty()) vaultList.addView(label("Vault is empty. Use ⋮ on a song or video and choose Add to Vault."))
         files.forEach { file ->
             val row = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(12, 10, 12, 10)
+                orientation = LinearLayout.VERTICAL; setPadding(12, 10, 12, 10)
                 setBackgroundColor(0xFF171B2D.toInt())
             }
             row.addView(label(file.name.removeSuffix(".soniqvault"), 0xFFE9E8FF.toInt()))
-            row.addView(Button(this).apply {
-                text = "Restore to phone"
-                setOnClickListener {
-                    selectedEncrypted = file
-                    restorePicker.launch(file.name.removeSuffix(".soniqvault"))
-                }
-            })
+            row.addView(Button(this).apply { text = "▶ Play inside Vault"; setOnClickListener { playEncrypted(file) } })
             vaultList.addView(row)
         }
     }
 
-    private fun label(value: String, color: Int = 0xFF9CA3B4.toInt()) =
-        TextView(this).apply {
-            text = value
-            textSize = 14f
-            setTextColor(color)
-            setPadding(2, 7, 2, 7)
+    private fun playEncrypted(file: File) {
+        lifecycleScope.launch {
+            status.text = "Preparing secure playback…"
+            val clear = withContext(Dispatchers.IO) { runCatching { vault.decryptToFile(file, cacheDir) }.getOrNull() }
+            if (clear == null) { status.text = "Could not decrypt this Vault item."; return@launch }
+            player?.release()
+            player = ExoPlayer.Builder(this@VaultActivity).build().also {
+                playerView.player = it
+                playerView.visibility = android.view.View.VISIBLE
+                it.setMediaItem(MediaItem.fromUri(Uri.fromFile(clear)))
+                it.prepare(); it.playWhenReady = true
+            }
+            status.text = "Playing privately. Temporary playback file is deleted when Vault closes."
         }
+    }
+
+    private fun label(value: String, color: Int = 0xFF9CA3B4.toInt()) =
+        TextView(this).apply { text = value; textSize = 14f; setTextColor(color); setPadding(2, 7, 2, 7) }
+
+    private fun lockAndClose() {
+        player?.release(); player = null
+        cacheDir.listFiles()?.filter { it.name.startsWith("soniq_vault_play_") }?.forEach { it.delete() }
+        finish()
+    }
+
+    override fun onDestroy() {
+        player?.release(); player = null
+        cacheDir.listFiles()?.filter { it.name.startsWith("soniq_vault_play_") }?.forEach { it.delete() }
+        super.onDestroy()
+    }
 }
