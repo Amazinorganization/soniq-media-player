@@ -123,8 +123,9 @@ class VaultActivity : ComponentActivity() {
     }
 
     private fun setupBiometric() {
-        val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
-            BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        val authenticators = if (Build.VERSION.SDK_INT >= 30)
+            BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        else BiometricManager.Authenticators.BIOMETRIC_STRONG
         val manager = BiometricManager.from(this)
         if (manager.canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
             status.text = "Set up a fingerprint or secure screen lock on this phone to use Vault."
@@ -259,7 +260,9 @@ class VaultActivity : ComponentActivity() {
 
     private fun cleanSoniqReferences(uri: Uri) {
         val key = uri.toString()
-        getSharedPreferences("soniq_favorites", MODE_PRIVATE).edit().remove(key).apply()
+        val library = getSharedPreferences("soniq_library", MODE_PRIVATE)
+        val favorites = library.getStringSet("favorites", emptySet()) ?: emptySet()
+        library.edit().putStringSet("favorites", favorites - key).apply()
         getSharedPreferences("soniq_playback", MODE_PRIVATE).edit().remove(key).apply()
         val playlists = getSharedPreferences("soniq_playlists", MODE_PRIVATE)
         playlists.all.forEach { (name, value) ->
