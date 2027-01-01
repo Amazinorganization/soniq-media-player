@@ -18,6 +18,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -35,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -67,9 +71,11 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(
-                primary = Color(0xFFB388FF),
-                background = Color(0xFF090812),
-                surface = Color(0xFF171322)
+                primary = Color(0xFF8B7CFF),
+                secondary = Color(0xFF4F8CFF),
+                background = Color(0xFF0B0D14),
+                surface = Color(0xFF151A2A),
+                surfaceVariant = Color(0xFF1B2032)
             )) {
                 var query by remember { mutableStateOf("") }
                 var currentTrack by remember { mutableStateOf<Track?>(null) }
@@ -171,13 +177,13 @@ class MainActivity : ComponentActivity() {
                 if (showPlayer && currentTrack != null) {
                     val track = currentTrack!!
                     Column(
-                        Modifier.fillMaxSize().background(Color(0xFF090812)).padding(18.dp),
+                        Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF11162A), Color(0xFF0B0D14), Color(0xFF080A11)))).padding(20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             TextButton(onClick = { showPlayer = false }) { Text("‹ Library") }
                             Spacer(Modifier.weight(1f))
-                            Text("SONIQ PLAYER", color = Color(0xFFCEB1FF), fontWeight = FontWeight.Bold)
+                            Text("SONIQ PLAYER", color = Color(0xFFA99BFF), fontWeight = FontWeight.Bold)
                         }
 
                         if (track.video) {
@@ -303,7 +309,7 @@ class MainActivity : ComponentActivity() {
                             Spacer(Modifier.height(28.dp))
                             Text(track.title, color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 2)
                             Text(track.artist, color = Color.LightGray, style = MaterialTheme.typography.titleMedium)
-                            if (showVolumeBar) { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { Text("🔊", color = Color.White, style = MaterialTheme.typography.titleLarge); Box(Modifier.width(12.dp).height(112.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF393243)), contentAlignment = Alignment.BottomCenter) { Box(Modifier.fillMaxWidth().fillMaxHeight(volumePercent / 100f).background(Color(0xFFB388FF))) }; Text("$volumePercent%", color = Color.White, fontWeight = FontWeight.Bold) } }
+                            if (showVolumeBar) { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { Text("🔊", color = Color.White, style = MaterialTheme.typography.titleLarge); Box(Modifier.width(12.dp).height(112.dp).clip(RoundedCornerShape(10.dp)).background(Color(0x334C5674)), contentAlignment = Alignment.BottomCenter) { Box(Modifier.fillMaxWidth().fillMaxHeight(volumePercent / 100f).background(Color(0xFFB388FF))) }; Text("$volumePercent%", color = Color.White, fontWeight = FontWeight.Bold) } }
                             Spacer(Modifier.height(18.dp))
                             Slider(
                                 value = if (duration > 0) position.toFloat().coerceIn(0f, duration.toFloat()) else 0f,
@@ -353,24 +359,33 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 } else {
-                    Column(Modifier.fillMaxSize().background(Color(0xFF090812)).padding(16.dp)) {
-                        Text("SONIQ", style = MaterialTheme.typography.headlineLarge, color = Color(0xFFCEB1FF), fontWeight = FontWeight.Bold)
-                        Text("Your offline music & video space", color = Color.LightGray)
-                        Spacer(Modifier.height(14.dp))
+                    Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF101426), Color(0xFF0B0D14), Color(0xFF090A10)))).padding(horizontal = 20.dp, vertical = 18.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("SONIQ", style = MaterialTheme.typography.headlineMedium, color = Color(0xFFE9E8FF), fontWeight = FontWeight.ExtraBold, letterSpacing = 1.8.sp)
+                                Text("Your offline space", color = Color(0xFF9CA3B4), style = MaterialTheme.typography.bodyMedium)
+                            }
+                            Surface(shape = RoundedCornerShape(16.dp), color = Color(0xFF171B2D), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x334F8CFF))) {
+                                Text("♫", color = Color(0xFF9A8BFF), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 15.dp, vertical = 9.dp))
+                            }
+                        }
+                        Spacer(Modifier.height(22.dp))
                         OutlinedTextField(
                             value = query,
                             onValueChange = { query = it },
                             modifier = Modifier.fillMaxWidth(),
-                            label = { Text("Search your library") },
-                            singleLine = true
+                            label = { Text("Search songs, videos, artists…") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(18.dp),
+                            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Color(0xFF7770E8), unfocusedBorderColor = Color(0x334C5674), focusedContainerColor = Color(0x66182032), unfocusedContainerColor = Color(0x55151A29))
                         )
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
                             FilterChip(selectedTab == 0, { selectedTab = 0; playlistFilter = "All tracks" }, label = { Text("♫ Audio") })
                             FilterChip(selectedTab == 1, { selectedTab = 1; playlistFilter = "All tracks" }, label = { Text("▣ Video") })
                             TextButton(onClick = { favoritesOnly = !favoritesOnly }) { Text(if (favoritesOnly) "All" else "♥ Saved") }
                             TextButton(onClick = { sortByName = !sortByName }) { Text(if (sortByName) "Newest" else "A–Z") }
                         }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                             var folderMenu by remember { mutableStateOf(false) }
                             var formatMenu by remember { mutableStateOf(false) }
                             var playlistMenu by remember { mutableStateOf(false) }
@@ -400,8 +415,8 @@ class MainActivity : ComponentActivity() {
                             TextButton(onClick = { showPlaylistDialog = true }) { Text("+ New") }
                             TextButton(onClick = { requestMediaPermission() }) { Text("↻") }
                         }
-                        Text("Folder: $folderFilter  •  Format: $formatFilter", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
-                        Text(if (selectedTab == 0) "Your Audio" else "Your Video", color = Color(0xFFCEB1FF), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
+                        Text("$folderFilter  ·  $formatFilter", color = Color(0xFF858DA2), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 4.dp, top = 2.dp))
+                        Text(if (selectedTab == 0) "Your music" else "Your videos", color = Color(0xFFE6E8F2), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 3.dp, top = 18.dp, bottom = 10.dp))
                         val savedUris = if (playlistFilter == "All tracks") emptySet() else getSharedPreferences("soniq_playlists", MODE_PRIVATE).getStringSet(playlistFilter, emptySet()) ?: emptySet()
                         val visibleTracks = (if (sortByName) tracks.sortedBy { it.title.lowercase() } else tracks).filter { it.video == (selectedTab == 1) && it.title.contains(query, true) && (folderFilter == "All folders" || it.folder == folderFilter) && (formatFilter == "All formats" || it.format.equals(formatFilter, true)) && (!favoritesOnly || favorites.contains(it.uri.toString())) && (playlistFilter == "All tracks" || savedUris.contains(it.uri.toString())) }
                         LazyColumn(Modifier.weight(1f)) {
@@ -409,8 +424,8 @@ class MainActivity : ComponentActivity() {
                                 ListItem(
                                     headlineContent = { Text(track.title, maxLines = 1) },
                                     supportingContent = { Text(track.artist, maxLines = 1) },
-                                    colors = ListItemDefaults.colors(containerColor = Color(0xFF171322), headlineColor = Color.White, supportingColor = Color.LightGray),
-                                    modifier = Modifier.clickable {
+                                    colors = ListItemDefaults.colors(containerColor = Color(0xAA171D2D), headlineColor = Color(0xFFF1F2F8), supportingColor = Color(0xFF9CA3B4)),
+                                    modifier = Modifier.padding(bottom = 9.dp).clip(RoundedCornerShape(18.dp)).border(1.dp, Color(0x224F8CFF), RoundedCornerShape(18.dp)).clickable {
                                         currentTrack = track
                                         showPlayer = true
                                         controllerState?.apply {
@@ -427,7 +442,6 @@ class MainActivity : ComponentActivity() {
                                         isPlaying = true
                                     }
                                 )
-                                HorizontalDivider(color = Color(0xFF393243))
                             }
                         }
                     }
