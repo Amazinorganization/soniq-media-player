@@ -66,7 +66,7 @@ class SoniqVault(private val context: Context) {
         FileInputStream(source).use { input -> FileOutputStream(target).use { output ->
             output.write(cipher.iv.size); output.write(cipher.iv)
             val buffer = ByteArray(64 * 1024)
-            while (true) { val count = input.read(buffer); if (count < 0) break; output.write(cipher.update(buffer, 0, count)) }
+            while (true) { val count = input.read(buffer); if (count < 0) break; cipher.update(buffer, 0, count)?.let { output.write(it) } }
             output.write(cipher.doFinal()); output.fd.sync()
         } }
         if (!target.isFile || target.length() <= 13L) { target.delete(); error("Vault encryption did not complete") }
@@ -84,7 +84,7 @@ class SoniqVault(private val context: Context) {
             cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
             FileOutputStream(output).use { out ->
                 val buffer = ByteArray(64 * 1024)
-                while (true) { val count = input.read(buffer); if (count < 0) break; out.write(cipher.update(buffer, 0, count)) }
+                while (true) { val count = input.read(buffer); if (count < 0) break; cipher.update(buffer, 0, count)?.let { out.write(it) } }
                 out.write(cipher.doFinal())
             }
         }
