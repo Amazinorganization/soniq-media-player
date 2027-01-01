@@ -2,6 +2,7 @@ package com.amazinorganization.soniq
 
 import android.Manifest
 import android.content.ComponentName
+import android.content.Intent
 import android.content.ContentUris
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -366,6 +367,9 @@ class MainActivity : ComponentActivity() {
                             Column(Modifier.weight(1f)) {
                                 Text("SONIQ", style = MaterialTheme.typography.headlineMedium, color = Color(0xFFE9E8FF), fontWeight = FontWeight.ExtraBold, letterSpacing = 1.8.sp)
                                 Text("Your offline space", color = Color(0xFF9CA3B4), style = MaterialTheme.typography.bodyMedium)
+                            }
+                            TextButton(onClick = { startActivity(Intent(this@MainActivity, VaultActivity::class.java)) }) {
+                                Text("🔒 Vault", color = Color(0xFFC6B8FF), fontWeight = FontWeight.SemiBold)
                             }
                             Surface(shape = RoundedCornerShape(16.dp), color = Color(0xFF171B2D), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x334F8CFF))) {
                                 Text("♫", color = Color(0xFF9A8BFF), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 15.dp, vertical = 9.dp))
