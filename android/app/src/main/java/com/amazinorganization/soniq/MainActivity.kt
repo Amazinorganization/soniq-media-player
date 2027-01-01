@@ -19,6 +19,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import android.media.AudioManager
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -76,11 +80,30 @@ class MainActivity : ComponentActivity() {
                 var speed by remember { mutableFloatStateOf(1f) }
                 var showSleepDialog by remember { mutableStateOf(false) }
                 var sleepMinutes by remember { mutableIntStateOf(30) }
+                var sleepDeadline by remember { mutableLongStateOf(0L) }
+                var sleepRemaining by remember { mutableLongStateOf(0L) }
                 var favoritesOnly by remember { mutableStateOf(false) }
                 var favorites by remember { mutableStateOf(getSharedPreferences("soniq_library", MODE_PRIVATE).getStringSet("favorites", emptySet()) ?: emptySet()) }
                 var sortByName by remember { mutableStateOf(false) }
                 val scope = rememberCoroutineScope()
                 val activeController = controllerState
+
+                LaunchedEffect(sleepDeadline) {
+                    if (sleepDeadline > 0L) {
+                        while (true) {
+                            val remaining = (sleepDeadline - System.currentTimeMillis()).coerceAtLeast(0L)
+                            sleepRemaining = remaining
+                            if (remaining == 0L) {
+                                controllerState?.pause()
+                                sleepDeadline = 0L
+                                break
+                            }
+                            delay(1000L)
+                        }
+                    } else {
+                        sleepRemaining = 0L
+                    }
+                }
 
                 LaunchedEffect(showPlayer, activeController) {
                     while (showPlayer && activeController != null) {
@@ -98,7 +121,7 @@ class MainActivity : ComponentActivity() {
                         onDismissRequest = { showSleepDialog = false },
                         title = { Text("Sleep timer") },
                         text = { Column { Text("Stop playback after $sleepMinutes minutes"); Slider(value = sleepMinutes.toFloat(), onValueChange = { sleepMinutes = it.toInt() }, valueRange = 5f..180f, steps = 34) } },
-                        confirmButton = { TextButton(onClick = { showSleepDialog = false; scope.launch { delay(sleepMinutes * 60_000L); controllerState?.pause() } }) { Text("Start timer") } },
+                        confirmButton = { TextButton(onClick = { sleepDeadline = System.currentTimeMillis() + sleepMinutes * 60_000L; showSleepDialog = false }) { Text("Start timer") } },
                         dismissButton = { TextButton(onClick = { showSleepDialog = false }) { Text("Cancel") } }
                     )
                 }
@@ -116,19 +139,59 @@ class MainActivity : ComponentActivity() {
                         }
 
                         if (track.video) {
-                            AndroidView(
-                                modifier = Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(18.dp)),
-                                factory = { context ->
-                                    PlayerView(context).apply {
-                                        player = activeController
-                                        useController = true
-                                        keepScreenOn = true
+                            Box(
+                                modifier = Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(18.dp))
+                                    .pointerInput(track.uri) {
+                                        detectTapGestures(onDoubleTap = { offset ->
+                                            val p = activeController ?: return@detectTapGestures
+                                            if (offset.x < size.width / 2f) p.seekTo((p.currentPosition - 10_000L).coerceAtLeast(0L))
+                                            else p.seekTo((p.currentPosition + 10_000L).coerceAtMost(p.duration.coerceAtLeast(0L)))
+                                        })
                                     }
-                                },
-                                update = { it.player = activeController }
-                            )
+                                    .pointerInput(track.uri) {
+                                        detectDragGestures { change, drag ->
+                                            change.consume()
+                                            if (kotlin.math.abs(drag.x) > kotlin.math.abs(drag.y)) {
+                                                val p = activeController ?: return@detectDragGestures
+                                                val jump = (drag.x * 120L).toLong()
+                                                p.seekTo((p.currentPosition + jump).coerceIn(0L, p.duration.coerceAtLeast(0L)))
+                                            } else {
+                                                val audio = getSystemService(AUDIO_SERVICE) as AudioManager
+                                                if (change.position.x < size.width / 2f) {
+                                                    val attrs = window.attributes
+                                                    val current = if (attrs.screenBrightness < 0f) 0.5f else attrs.screenBrightness
+                                                    attrs.screenBrightness = (current - drag.y / size.height).coerceIn(0.05f, 1f)
+                                                    window.attributes = attrs
+                                                } else {
+                                                    val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                                                    val current = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+                                                    val delta = (-drag.y / size.height * max).toInt()
+                                                    audio.setStreamVolume(AudioManager.STREAM_MUSIC, (current + delta).coerceIn(0, max), 0)
+                                                }
+                                            }
+                                        }
+                                    }
+                            ) {
+                                AndroidView(
+                                    modifier = Modifier.fillMaxSize(),
+                                    factory = { context ->
+                                        PlayerView(context).apply {
+                                            player = activeController
+                                            useController = true
+                                            keepScreenOn = true
+                                        }
+                                    },
+                                    update = { it.player = activeController }
+                                )
+                            }
                             Text(track.title, color = Color.White, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
-                            Text("Video playback", color = Color.LightGray)
+                            Text("Video playback • Double tap: ±10s • Swipe: seek / brightness / volume", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                            if (sleepDeadline > 0L) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Sleep ${formatTime(sleepRemaining)}", color = Color(0xFFCEB1FF))
+                                    TextButton(onClick = { sleepDeadline = 0L }) { Text("Cancel timer") }
+                                }
+                            }
                         } else {
                             Spacer(Modifier.height(28.dp))
                             val cover = remember(track.uri) { getArtwork(track.uri) }
@@ -166,7 +229,8 @@ class MainActivity : ComponentActivity() {
                                     speed = when (speed) { 0.5f -> 0.75f; 0.75f -> 1f; 1f -> 1.25f; 1.25f -> 1.5f; 1.5f -> 2f; else -> 0.5f }
                                     activeController?.setPlaybackSpeed(speed)
                                 }) { Text("Speed ${speed}x") }
-                                TextButton(onClick = { showSleepDialog = true }) { Text("Sleep timer") }
+                                TextButton(onClick = { showSleepDialog = true }) { Text(if (sleepDeadline > 0L) "Sleep ${formatTime(sleepRemaining)}" else "Sleep timer") }
+                                if (sleepDeadline > 0L) TextButton(onClick = { sleepDeadline = 0L }) { Text("Cancel") }
                                 TextButton(onClick = {
                                     val key = track.uri.toString()
                                     favorites = if (favorites.contains(key)) favorites - key else favorites + key
@@ -228,9 +292,10 @@ class MainActivity : ComponentActivity() {
                                         showPlayer = true
                                         controllerState?.apply {
                                             val resume = getSharedPreferences("soniq_playback", MODE_PRIVATE).getLong(track.uri.toString(), 0L)
-                                            setMediaItem(MediaItem.fromUri(track.uri))
+                                            val queue = tracks.filter { it.video == track.video }
+                                            val startIndex = queue.indexOfFirst { it.uri == track.uri }.coerceAtLeast(0)
+                                            setMediaItems(queue.map { MediaItem.fromUri(it.uri) }, startIndex, resume)
                                             prepare()
-                                            seekTo(resume)
                                             play()
                                         }
                                         isPlaying = true
