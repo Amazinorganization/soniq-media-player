@@ -238,7 +238,7 @@ class MainActivity : ComponentActivity() {
                             Spacer(Modifier.height(28.dp))
                             Text(track.title, color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 2)
                             Text(track.artist, color = Color.LightGray, style = MaterialTheme.typography.titleMedium)
-                            if (showVolumeBar) { Row(verticalAlignment = Alignment.CenterVertically) { Text("🔊", color = Color.White); Spacer(Modifier.width(8.dp)); Box(Modifier.width(150.dp).height(7.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF393243))) { Box(Modifier.fillMaxHeight().fillMaxWidth(volumePercent / 100f).background(Color(0xFFB388FF))) }; Text(" $volumePercent%", color = Color.White) } }
+                            if (showVolumeBar) { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { Text("🔊", color = Color.White, style = MaterialTheme.typography.titleLarge); Box(Modifier.width(12.dp).height(112.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF393243)), contentAlignment = Alignment.BottomCenter) { Box(Modifier.fillMaxWidth().fillMaxHeight(volumePercent / 100f).background(Color(0xFFB388FF))) }; Text("$volumePercent%", color = Color.White, fontWeight = FontWeight.Bold) } }
                             Spacer(Modifier.height(18.dp))
                             Slider(
                                 value = if (duration > 0) position.toFloat().coerceIn(0f, duration.toFloat()) else 0f,
