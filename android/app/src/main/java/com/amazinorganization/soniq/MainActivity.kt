@@ -9,6 +9,8 @@ import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.os.Build
 import android.os.Bundle
+import android.app.PictureInPictureParams
+import android.util.Rational
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -299,6 +301,18 @@ class MainActivity : ComponentActivity() {
             getSharedPreferences("soniq_playback", MODE_PRIVATE).edit().putLong(uri.toString(), controller?.currentPosition ?: 0L).apply()
         }
         super.onPause()
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        val item = controller?.currentMediaItem
+        val mimeType = item?.localConfiguration?.mimeType.orEmpty()
+        if (controller?.isPlaying == true && mimeType.startsWith("video/") && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val params = PictureInPictureParams.Builder()
+                .setAspectRatio(Rational(16, 9))
+                .build()
+            enterPictureInPictureMode(params)
+        }
     }
 
     override fun onDestroy() {
