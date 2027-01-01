@@ -86,6 +86,7 @@ class MainActivity : ComponentActivity() {
                 var gestureHintVersion by remember { mutableIntStateOf(0) }
                 var volumePercent by remember { mutableIntStateOf(50) }
                 var showVolumeBar by remember { mutableStateOf(false) }
+                var volumeHintVersion by remember { mutableIntStateOf(0) }
                 var favoritesOnly by remember { mutableStateOf(false) }
                 var favorites by remember { mutableStateOf(getSharedPreferences("soniq_library", MODE_PRIVATE).getStringSet("favorites", emptySet()) ?: emptySet()) }
                 var sortByName by remember { mutableStateOf(false) }
@@ -122,6 +123,12 @@ class MainActivity : ComponentActivity() {
                 }
 
                 LaunchedEffect(gestureHintVersion) { if (gestureHint.isNotEmpty()) { delay(850L); gestureHint = "" } }
+                LaunchedEffect(volumeHintVersion) {
+                    if (showVolumeBar) {
+                        delay(1200L)
+                        showVolumeBar = false
+                    }
+                }
 
                 BackHandler(enabled = showPlayer) { showPlayer = false }
 
@@ -224,12 +231,42 @@ class MainActivity : ComponentActivity() {
                                 Image(
                                     bitmap = cover.asImageBitmap(),
                                     contentDescription = "Album artwork",
-                                    modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(26.dp)).pointerInput(track.uri) { detectDragGestures(onDragEnd = { showVolumeBar = false }) { change, drag -> change.consume(); val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1); val current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC); val updated = (current - (drag.y / size.height * max * 1.8f).toInt()).coerceIn(0, max); audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, updated, 0); volumePercent = updated * 100 / max; showVolumeBar = true } },
+                                    modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(26.dp)).pointerInput(track.uri) {
+                                        var startY = 0f
+                                        var startVolume = 0 detectDragGestures(
+                                        onDragStart = { startY = it.y; startVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) },
+                                        onDragEnd = { volumeHintVersion++ },
+                                        onDragCancel = { volumeHintVersion++ }
+                                    ) { change, _ ->
+                                        change.consume()
+                                        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                                        val totalDrag = startY - change.position.y
+                                        val delta = (totalDrag / size.height * max * 1.5f).toInt()
+                                        val updated = (startVolume + delta).coerceIn(0, max)
+                                        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, updated, 0)
+                                        volumePercent = updated * 100 / max
+                                        showVolumeBar = true
+                                    } },
                                     contentScale = ContentScale.Crop
                                 )
                             } else {
                                 Box(
-                                    Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(26.dp)).background(Color(0xFF302342)).pointerInput(track.uri) { detectDragGestures(onDragEnd = { showVolumeBar = false }) { change, drag -> change.consume(); val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1); val current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC); val updated = (current - (drag.y / size.height * max * 1.8f).toInt()).coerceIn(0, max); audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, updated, 0); volumePercent = updated * 100 / max; showVolumeBar = true } },
+                                    Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(26.dp)).background(Color(0xFF302342)).pointerInput(track.uri) {
+                                        var startY = 0f
+                                        var startVolume = 0 detectDragGestures(
+                                        onDragStart = { startY = it.y; startVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) },
+                                        onDragEnd = { volumeHintVersion++ },
+                                        onDragCancel = { volumeHintVersion++ }
+                                    ) { change, _ ->
+                                        change.consume()
+                                        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                                        val totalDrag = startY - change.position.y
+                                        val delta = (totalDrag / size.height * max * 1.5f).toInt()
+                                        val updated = (startVolume + delta).coerceIn(0, max)
+                                        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, updated, 0)
+                                        volumePercent = updated * 100 / max
+                                        showVolumeBar = true
+                                    } },
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text("♫", color = Color(0xFFCEB1FF), style = MaterialTheme.typography.displayLarge)
