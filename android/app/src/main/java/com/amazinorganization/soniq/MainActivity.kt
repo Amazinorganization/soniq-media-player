@@ -77,13 +77,15 @@ class MainActivity : ComponentActivity() {
                 var isPlaying by remember { mutableStateOf(false) }
                 var position by remember { mutableLongStateOf(0L) }
                 var duration by remember { mutableLongStateOf(0L) }
-                var speed by remember { mutableFloatStateOf(1f) }
+                var speed by remember { mutableFloatStateOf(getSharedPreferences("soniq_playback", MODE_PRIVATE).getFloat("last_speed", 1f)) }
                 var showSleepDialog by remember { mutableStateOf(false) }
                 var sleepMinutes by remember { mutableIntStateOf(30) }
                 var sleepDeadline by remember { mutableLongStateOf(0L) }
                 var sleepRemaining by remember { mutableLongStateOf(0L) }
                 var gestureHint by remember { mutableStateOf("") }
                 var gestureHintVersion by remember { mutableIntStateOf(0) }
+                var volumePercent by remember { mutableIntStateOf(50) }
+                var showVolumeBar by remember { mutableStateOf(false) }
                 var favoritesOnly by remember { mutableStateOf(false) }
                 var favorites by remember { mutableStateOf(getSharedPreferences("soniq_library", MODE_PRIVATE).getStringSet("favorites", emptySet()) ?: emptySet()) }
                 var sortByName by remember { mutableStateOf(false) }
@@ -112,6 +114,7 @@ class MainActivity : ComponentActivity() {
                         val playingUri = activeController.currentMediaItem?.localConfiguration?.uri
                         if (playingUri != null) tracks.firstOrNull { it.uri == playingUri }?.let { currentTrack = it }
                         position = activeController.currentPosition.coerceAtLeast(0L)
+                        if (activeController.currentMediaItem != null) getSharedPreferences("soniq_playback", MODE_PRIVATE).edit().putLong(activeController.currentMediaItem!!.localConfiguration!!.uri.toString(), position).putFloat("last_speed", activeController.playbackParameters.speed).apply()
                         duration = activeController.duration.coerceAtLeast(0L)
                         isPlaying = activeController.isPlaying
                         delay(500)
@@ -213,16 +216,20 @@ class MainActivity : ComponentActivity() {
                         } else {
                             Spacer(Modifier.height(28.dp))
                             val cover = remember(track.uri) { getArtwork(track.uri) }
+                            val audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
+                            val maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                            val currentVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                            LaunchedEffect(track.uri) { volumePercent = currentVolume * 100 / maxVolume }
                             if (cover != null) {
                                 Image(
                                     bitmap = cover.asImageBitmap(),
                                     contentDescription = "Album artwork",
-                                    modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(26.dp)),
+                                    modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(26.dp)).pointerInput(track.uri) { detectDragGestures(onDragEnd = { showVolumeBar = false }) { change, drag -> change.consume(); val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1); val current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC); val updated = (current - (drag.y / size.height * max * 1.8f).toInt()).coerceIn(0, max); audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, updated, 0); volumePercent = updated * 100 / max; showVolumeBar = true } },
                                     contentScale = ContentScale.Crop
                                 )
                             } else {
                                 Box(
-                                    Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(26.dp)).background(Color(0xFF302342)),
+                                    Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(26.dp)).background(Color(0xFF302342)).pointerInput(track.uri) { detectDragGestures(onDragEnd = { showVolumeBar = false }) { change, drag -> change.consume(); val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1); val current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC); val updated = (current - (drag.y / size.height * max * 1.8f).toInt()).coerceIn(0, max); audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, updated, 0); volumePercent = updated * 100 / max; showVolumeBar = true } },
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text("♫", color = Color(0xFFCEB1FF), style = MaterialTheme.typography.displayLarge)
@@ -231,6 +238,7 @@ class MainActivity : ComponentActivity() {
                             Spacer(Modifier.height(28.dp))
                             Text(track.title, color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 2)
                             Text(track.artist, color = Color.LightGray, style = MaterialTheme.typography.titleMedium)
+                            if (showVolumeBar) { Row(verticalAlignment = Alignment.CenterVertically) { Text("🔊", color = Color.White); Spacer(Modifier.width(8.dp)); Box(Modifier.width(150.dp).height(7.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF393243))) { Box(Modifier.fillMaxHeight().fillMaxWidth(volumePercent / 100f).background(Color(0xFFB388FF))) }; Text(" $volumePercent%", color = Color.White) } }
                             Spacer(Modifier.height(18.dp))
                             Slider(
                                 value = if (duration > 0) position.toFloat().coerceIn(0f, duration.toFloat()) else 0f,
@@ -309,11 +317,14 @@ class MainActivity : ComponentActivity() {
                                         currentTrack = track
                                         showPlayer = true
                                         controllerState?.apply {
-                                            val resume = getSharedPreferences("soniq_playback", MODE_PRIVATE).getLong(track.uri.toString(), 0L)
+                                            val prefs = getSharedPreferences("soniq_playback", MODE_PRIVATE)
+                                            val resume = prefs.getLong(track.uri.toString(), 0L)
+                                            speed = prefs.getFloat("last_speed", 1f)
                                             val queue = tracks.filter { it.video == track.video }
                                             val startIndex = queue.indexOfFirst { it.uri == track.uri }.coerceAtLeast(0)
                                             setMediaItems(queue.map { MediaItem.fromUri(it.uri) }, startIndex, resume)
                                             prepare()
+                                            setPlaybackSpeed(speed)
                                             play()
                                         }
                                         isPlaying = true
