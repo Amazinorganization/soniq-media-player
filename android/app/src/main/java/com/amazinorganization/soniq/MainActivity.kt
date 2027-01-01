@@ -471,7 +471,20 @@ class MainActivity : ComponentActivity() {
                                             headlineContent = { Text(track.title, maxLines = 1, fontWeight = FontWeight.SemiBold) },
                                             supportingContent = { Text("${track.artist}  ·  ${track.format}", maxLines = 1) },
                                             leadingContent = { Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFF24243B)) { Text(if (track.video) "▶" else "♫", color = Color(0xFFA99BFF), modifier = Modifier.padding(12.dp)) } },
-                                            trailingContent = { Text("•••", color = Color(0xFF858DA2)) },
+                                            trailingContent = {
+                                                var menuOpen by remember(track.uri) { mutableStateOf(false) }
+                                                Box {
+                                                    TextButton(onClick = { menuOpen = true }) { Text("⋮", color = Color(0xFFB8BED0)) }
+                                                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                                        DropdownMenuItem(text = { Text("Add to Vault") }, onClick = {
+                                                            menuOpen = false
+                                                            startActivity(Intent(this@MainActivity, VaultActivity::class.java)
+                                                                .putExtra("vault_add_uri", track.uri.toString())
+                                                                .putExtra("vault_add_name", track.title + "." + track.format.lowercase()))
+                                                        })
+                                                    }
+                                                }
+                                            },
                                             colors = ListItemDefaults.colors(containerColor = Color(0xAA171D2D), headlineColor = Color(0xFFF1F2F8), supportingColor = Color(0xFF9CA3B4)),
                                             modifier = Modifier.padding(bottom = 10.dp).clip(RoundedCornerShape(20.dp)).border(1.dp, Color(0x184F8CFF), RoundedCornerShape(20.dp)).clickable {
                                                 currentTrack = track
