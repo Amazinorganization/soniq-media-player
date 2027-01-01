@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,6 +72,12 @@ class MainActivity : ComponentActivity() {
                 var position by remember { mutableLongStateOf(0L) }
                 var duration by remember { mutableLongStateOf(0L) }
                 var speed by remember { mutableFloatStateOf(1f) }
+                var showSleepDialog by remember { mutableStateOf(false) }
+                var sleepMinutes by remember { mutableIntStateOf(30) }
+                var favoritesOnly by remember { mutableStateOf(false) }
+                var favorites by remember { mutableStateOf(getSharedPreferences("soniq_library", MODE_PRIVATE).getStringSet("favorites", emptySet()) ?: emptySet()) }
+                var sortByName by remember { mutableStateOf(false) }
+                val scope = rememberCoroutineScope()
                 val activeController = controllerState
 
                 LaunchedEffect(showPlayer, activeController) {
@@ -83,6 +90,16 @@ class MainActivity : ComponentActivity() {
                 }
 
                 BackHandler(enabled = showPlayer) { showPlayer = false }
+
+                if (showSleepDialog) {
+                    AlertDialog(
+                        onDismissRequest = { showSleepDialog = false },
+                        title = { Text("Sleep timer") },
+                        text = { Column { Text("Stop playback after $sleepMinutes minutes"); Slider(value = sleepMinutes.toFloat(), onValueChange = { sleepMinutes = it.toInt() }, valueRange = 5f..180f, steps = 34) } },
+                        confirmButton = { TextButton(onClick = { showSleepDialog = false; scope.launch { delay(sleepMinutes * 60_000L); controllerState?.pause() } }) { Text("Start timer") } },
+                        dismissButton = { TextButton(onClick = { showSleepDialog = false }) { Text("Cancel") } }
+                    )
+                }
 
                 if (showPlayer && currentTrack != null) {
                     val track = currentTrack!!
@@ -144,9 +161,15 @@ class MainActivity : ComponentActivity() {
                             }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                                 TextButton(onClick = {
-                                    speed = when (speed) { 0.75f -> 1f; 1f -> 1.25f; 1.25f -> 1.5f; 1.5f -> 2f; else -> 0.75f }
+                                    speed = when (speed) { 0.5f -> 0.75f; 0.75f -> 1f; 1f -> 1.25f; 1.25f -> 1.5f; 1.5f -> 2f; else -> 0.5f }
                                     activeController?.setPlaybackSpeed(speed)
                                 }) { Text("Speed ${speed}x") }
+                                TextButton(onClick = { showSleepDialog = true }) { Text("Sleep timer") }
+                                TextButton(onClick = {
+                                    val key = track.uri.toString()
+                                    favorites = if (favorites.contains(key)) favorites - key else favorites + key
+                                    getSharedPreferences("soniq_library", MODE_PRIVATE).edit().putStringSet("favorites", favorites).apply()
+                                }) { Text(if (favorites.contains(track.uri.toString())) "♥ Saved" else "♡ Favorite") }
                             }
                             Spacer(Modifier.weight(1f))
                             PlayerButtons(
@@ -187,11 +210,13 @@ class MainActivity : ComponentActivity() {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             FilterChip(selectedTab == 0, { selectedTab = 0 }, label = { Text("Music") })
                             FilterChip(selectedTab == 1, { selectedTab = 1 }, label = { Text("Videos") })
+                            TextButton(onClick = { favoritesOnly = !favoritesOnly }) { Text(if (favoritesOnly) "All" else "Favorites") }
+                            TextButton(onClick = { sortByName = !sortByName }) { Text(if (sortByName) "Newest" else "A-Z") }
                             TextButton(onClick = { requestMediaPermission() }) { Text("Rescan") }
                         }
                         Text(if (selectedTab == 0) "Your Music" else "Your Videos", color = Color(0xFFCEB1FF), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 10.dp))
                         LazyColumn(Modifier.weight(1f)) {
-                            items(tracks.filter { it.video == (selectedTab == 1) && it.title.contains(query, true) }) { track ->
+                            items((if (sortByName) tracks.sortedBy { it.title.lowercase() } else tracks).filter { it.video == (selectedTab == 1) && it.title.contains(query, true) && (!favoritesOnly || favorites.contains(it.uri.toString())) }) { track ->
                                 ListItem(
                                     headlineContent = { Text(track.title, maxLines = 1) },
                                     supportingContent = { Text(track.artist, maxLines = 1) },
