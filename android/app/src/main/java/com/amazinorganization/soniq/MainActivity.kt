@@ -48,7 +48,7 @@ import androidx.media3.session.SessionToken
 import androidx.media3.ui.PlayerView
 import com.google.common.util.concurrent.MoreExecutors
 
-data class Track(val id: Long, val title: String, val artist: String, val uri: android.net.Uri, val video: Boolean)
+data class Track(val id: Long, val title: String, val artist: String, val uri: android.net.Uri, val video: Boolean, val folder: String, val format: String)
 
 @OptIn(UnstableApi::class)
 class MainActivity : ComponentActivity() {
@@ -90,6 +90,12 @@ class MainActivity : ComponentActivity() {
                 var favoritesOnly by remember { mutableStateOf(false) }
                 var favorites by remember { mutableStateOf(getSharedPreferences("soniq_library", MODE_PRIVATE).getStringSet("favorites", emptySet()) ?: emptySet()) }
                 var sortByName by remember { mutableStateOf(false) }
+                var folderFilter by remember { mutableStateOf("All folders") }
+                var formatFilter by remember { mutableStateOf("All formats") }
+                var playlistFilter by remember { mutableStateOf("All tracks") }
+                var playlistName by remember { mutableStateOf("") }
+                var showPlaylistDialog by remember { mutableStateOf(false) }
+                var playlists by remember { mutableStateOf(getSharedPreferences("soniq_playlists", MODE_PRIVATE).all.keys.toList().sorted()) }
                 val scope = rememberCoroutineScope()
                 val activeController = controllerState
 
@@ -131,6 +137,26 @@ class MainActivity : ComponentActivity() {
                 }
 
                 BackHandler(enabled = showPlayer) { showPlayer = false }
+
+                if (showPlaylistDialog) {
+                    AlertDialog(
+                        onDismissRequest = { showPlaylistDialog = false },
+                        title = { Text("Create playlist") },
+                        text = { OutlinedTextField(value = playlistName, onValueChange = { playlistName = it }, label = { Text("Playlist name") }, singleLine = true) },
+                        confirmButton = { TextButton(onClick = {
+                            val name = playlistName.trim()
+                            val visible = tracks.filter { it.video == (selectedTab == 1) && it.title.contains(query, true) && (folderFilter == "All folders" || it.folder == folderFilter) && (formatFilter == "All formats" || it.format.equals(formatFilter, true)) }
+                            if (name.isNotEmpty() && visible.isNotEmpty()) {
+                                getSharedPreferences("soniq_playlists", MODE_PRIVATE).edit().putStringSet(name, visible.map { it.uri.toString() }.toSet()).apply()
+                                playlists = getSharedPreferences("soniq_playlists", MODE_PRIVATE).all.keys.toList().sorted()
+                                playlistFilter = name
+                            }
+                            playlistName = ""
+                            showPlaylistDialog = false
+                        }) { Text("Save") } },
+                        dismissButton = { TextButton(onClick = { showPlaylistDialog = false }) { Text("Cancel") } }
+                    )
+                }
 
                 if (showSleepDialog) {
                     AlertDialog(
@@ -338,16 +364,48 @@ class MainActivity : ComponentActivity() {
                             label = { Text("Search your library") },
                             singleLine = true
                         )
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            FilterChip(selectedTab == 0, { selectedTab = 0 }, label = { Text("Music") })
-                            FilterChip(selectedTab == 1, { selectedTab = 1 }, label = { Text("Videos") })
-                            TextButton(onClick = { favoritesOnly = !favoritesOnly }) { Text(if (favoritesOnly) "All" else "Favorites") }
-                            TextButton(onClick = { sortByName = !sortByName }) { Text(if (sortByName) "Newest" else "A-Z") }
-                            TextButton(onClick = { requestMediaPermission() }) { Text("Rescan") }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                            FilterChip(selectedTab == 0, { selectedTab = 0; playlistFilter = "All tracks" }, label = { Text("♫ Audio") })
+                            FilterChip(selectedTab == 1, { selectedTab = 1; playlistFilter = "All tracks" }, label = { Text("▣ Video") })
+                            TextButton(onClick = { favoritesOnly = !favoritesOnly }) { Text(if (favoritesOnly) "All" else "♥ Saved") }
+                            TextButton(onClick = { sortByName = !sortByName }) { Text(if (sortByName) "Newest" else "A–Z") }
                         }
-                        Text(if (selectedTab == 0) "Your Music" else "Your Videos", color = Color(0xFFCEB1FF), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 10.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            var folderMenu by remember { mutableStateOf(false) }
+                            var formatMenu by remember { mutableStateOf(false) }
+                            var playlistMenu by remember { mutableStateOf(false) }
+                            Box {
+                                TextButton(onClick = { folderMenu = true }) { Text("Folder ▾") }
+                                DropdownMenu(expanded = folderMenu, onDismissRequest = { folderMenu = false }) {
+                                    (listOf("All folders") + tracks.filter { it.video == (selectedTab == 1) }.map { it.folder }.distinct().sorted()).forEach { folder ->
+                                        DropdownMenuItem(text = { Text(folder) }, onClick = { folderFilter = folder; folderMenu = false; playlistFilter = "All tracks" })
+                                    }
+                                }
+                            }
+                            Box {
+                                TextButton(onClick = { formatMenu = true }) { Text("Format ▾") }
+                                DropdownMenu(expanded = formatMenu, onDismissRequest = { formatMenu = false }) {
+                                    (listOf("All formats") + tracks.filter { it.video == (selectedTab == 1) }.map { it.format }.distinct().sorted()).forEach { fmt ->
+                                        DropdownMenuItem(text = { Text(fmt) }, onClick = { formatFilter = fmt; formatMenu = false; playlistFilter = "All tracks" })
+                                    }
+                                }
+                            }
+                            Box {
+                                TextButton(onClick = { playlistMenu = true }) { Text("Playlist ▾") }
+                                DropdownMenu(expanded = playlistMenu, onDismissRequest = { playlistMenu = false }) {
+                                    DropdownMenuItem(text = { Text("All tracks") }, onClick = { playlistFilter = "All tracks"; playlistMenu = false })
+                                    playlists.forEach { name -> DropdownMenuItem(text = { Text(name) }, onClick = { playlistFilter = name; playlistMenu = false }) }
+                                }
+                            }
+                            TextButton(onClick = { showPlaylistDialog = true }) { Text("+ New") }
+                            TextButton(onClick = { requestMediaPermission() }) { Text("↻") }
+                        }
+                        Text("Folder: $folderFilter  •  Format: $formatFilter", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                        Text(if (selectedTab == 0) "Your Audio" else "Your Video", color = Color(0xFFCEB1FF), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
+                        val savedUris = if (playlistFilter == "All tracks") emptySet() else getSharedPreferences("soniq_playlists", MODE_PRIVATE).getStringSet(playlistFilter, emptySet()) ?: emptySet()
+                        val visibleTracks = (if (sortByName) tracks.sortedBy { it.title.lowercase() } else tracks).filter { it.video == (selectedTab == 1) && it.title.contains(query, true) && (folderFilter == "All folders" || it.folder == folderFilter) && (formatFilter == "All formats" || it.format.equals(formatFilter, true)) && (!favoritesOnly || favorites.contains(it.uri.toString())) && (playlistFilter == "All tracks" || savedUris.contains(it.uri.toString())) }
                         LazyColumn(Modifier.weight(1f)) {
-                            items((if (sortByName) tracks.sortedBy { it.title.lowercase() } else tracks).filter { it.video == (selectedTab == 1) && it.title.contains(query, true) && (!favoritesOnly || favorites.contains(it.uri.toString())) }) { track ->
+                            items(visibleTracks) { track ->
                                 ListItem(
                                     headlineContent = { Text(track.title, maxLines = 1) },
                                     supportingContent = { Text(track.artist, maxLines = 1) },
@@ -406,9 +464,13 @@ class MainActivity : ComponentActivity() {
             MediaStore.Video.Media.EXTERNAL_CONTENT_URI to true
         )
         collections.forEach { (uri, isVideo) ->
-            val projection = if (isVideo) arrayOf(
+            val projection = arrayOf(
                 MediaStore.MediaColumns._ID,
-                MediaStore.MediaColumns.TITLE
+                MediaStore.MediaColumns.TITLE,
+                MediaStore.Audio.Media.ARTIST,
+                MediaStore.MediaColumns.RELATIVE_PATH,
+                MediaStore.MediaColumns.MIME_TYPE,
+                MediaStore.MediaColumns.DISPLAY_NAME
             ) else arrayOf(
                 MediaStore.MediaColumns._ID,
                 MediaStore.MediaColumns.TITLE,
@@ -418,12 +480,19 @@ class MainActivity : ComponentActivity() {
                 val idCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
                 val titleCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.TITLE)
                 val artistCol = cursor.getColumnIndex(MediaStore.Audio.Media.ARTIST)
+                val folderCol = cursor.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH)
+                val mimeCol = cursor.getColumnIndex(MediaStore.MediaColumns.MIME_TYPE)
+                val displayCol = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
                 while (cursor.moveToNext()) {
                     val id = cursor.getLong(idCol)
                     val title = cursor.getString(titleCol) ?: "Untitled"
                     val artistName = if (!isVideo && artistCol >= 0) cursor.getString(artistCol) ?: "Unknown artist" else "Video"
+                    val folder = if (folderCol >= 0) (cursor.getString(folderCol) ?: "Other").trimEnd('/') else "Other"
+                    val mime = if (mimeCol >= 0) cursor.getString(mimeCol).orEmpty() else ""
+                    val fileName = if (displayCol >= 0) cursor.getString(displayCol).orEmpty() else ""
+                    val format = mime.substringAfter("/", "").takeIf { it.isNotBlank() }?.uppercase() ?: fileName.substringAfterLast('.', "FILE").uppercase()
                     val contentUri = ContentUris.withAppendedId(uri, id)
-                    tracks.add(Track(id, title, artistName, contentUri, isVideo))
+                    tracks.add(Track(id, title, artistName, contentUri, isVideo, folder, format))
                 }
             }
         }
